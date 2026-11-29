@@ -50,6 +50,8 @@ export interface ReadinessRow {
   availabilityWeekdays: number[];
   inclusions: string[];
   inclusionsAr: string[];
+  whatToBring: string[];
+  whatToBringAr: string[];
   heroImage: string | null;
   images: string[];
 }
@@ -61,6 +63,14 @@ const DESCRIPTION_AR_MIN = 30;
 
 const hasAr = (v: string) => v.trim() !== '' && !isArPlaceholder(v);
 
+/**
+ * A list is bilingual when both sides are filled or both are empty — the
+ * same pair of checks the approval gate makes (`needs_english` for an
+ * Arabic-only list, `needs_arabic_lists` for an English-only one).
+ */
+const listPaired = (en: readonly string[], ar: readonly string[]) =>
+  en.length > 0 === ar.length > 0;
+
 export function listingReadiness(row: ReadinessRow, momentCount: number): ReadinessItem[] {
   const titleOk = row.titleEn.trim() !== UNSET_TEXT || hasAr(row.titleAr);
   const descriptionOk =
@@ -71,7 +81,8 @@ export function listingReadiness(row: ReadinessRow, momentCount: number): Readin
     row.descriptionEn.trim() !== UNSET_TEXT &&
     hasAr(row.titleAr) &&
     hasAr(row.descriptionAr) &&
-    (row.inclusions.length === 0 || row.inclusionsAr.length > 0);
+    listPaired(row.inclusions, row.inclusionsAr) &&
+    listPaired(row.whatToBring, row.whatToBringAr);
 
   return [
     { key: 'title', ok: titleOk, required: true },
