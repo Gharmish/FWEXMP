@@ -99,13 +99,9 @@ function FilterSheetBody({
                 setDraft((d) => ({ ...d, priceBucket: d.priceBucket === bucket ? null : bucket }))
               }
             >
-              {/* English prices render the ISO code (Price's treatment),
-                  Arabic the official glyph — pills must use the same mark. */}
-              {locale === 'ar' ? (
-                <RiyalSymbol className="h-[0.85em] align-[-0.05em]" />
-              ) : (
-                <span className="text-[0.72em] font-medium tracking-[0.02em]">SAR</span>
-              )}
+              {/* Both languages use the official glyph (Price's treatment) —
+                  pills must use the same mark as the cards. */}
+              <RiyalSymbol className="h-[0.85em] align-[-0.05em]" />
               {t(`price.${bucket}`)}
             </Pill>
           ))}

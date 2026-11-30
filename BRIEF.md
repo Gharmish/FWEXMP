@@ -216,7 +216,7 @@ Every page exists at `/ar/*` and `/en/*`. Middleware detects locale on first vis
 
 ### Number, date, currency
 
-- Currency: `SAR` (Saudi Riyal). Always show as `SAR 480` in English, `480 ر.س` in Arabic — use `Intl.NumberFormat` with `currency: 'SAR'`.
+- Currency: `SAR` (Saudi Riyal). On screen, prices use the official Riyal symbol in both languages via `components/ui/price.tsx` — symbol before the number in English, after it in Arabic _(owner decision 2026-11-30; English showed the text `SAR 480` before)_. Plain-text surfaces that cannot carry the symbol (screen-reader labels, email, WhatsApp, PDF, payment-button labels) keep `SAR 480` in English and `480 ر.س` in Arabic — use `Intl.NumberFormat` with `currency: 'SAR'`.
 - Digits: **always Western/Latin (`0123456789`) in both locales — never Arabic-Indic numerals (`٠١٢٣٤٥٦٧٨٩`)**, including inside Arabic translation strings. Pass `numberingSystem: 'latn'` to every `Intl.NumberFormat`/`Intl.DateTimeFormat`. Arabic month names and ص/م meridiems stay Arabic; only the digits are Latin.
 - Dates: Gregorian by default, with optional Hijri toggle in user settings. Use `Intl.DateTimeFormat` with `ar-SA-u-ca-islamic` for Hijri. _(Status 2026-09: `lib/format.ts` renders `'islamic'` on request, but no settings toggle exists and none is scheduled — ROADMAP-05.)_
 - Phone input is INTERNATIONAL (country-code picker, default +966) — a deliberate override of the Saudi-only rule; don't revert. Display for Saudi numbers stays `+966 5X XXX XXXX`.
