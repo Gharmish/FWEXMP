@@ -158,6 +158,112 @@ export async function ExperienceCard({
     experience.ratingAverage !== null ? formatRating(experience.ratingAverage, locale) : null;
   const ratingCountDisplay = formatInteger(experience.ratingCount, locale);
 
+  // Text over the photo. The scrim is sized from the text block (it starts
+  // 96px above it), so a longer title lifts the blend with it and the copy
+  // never sits on bare photo. With photos, the carousel lays this over its
+  // slides and centres its position marks on the block's top edge, 12px
+  // above the title; without, the card lays it over the placeholder.
+  const overlay = (
+    <>
+      {/* Progressive blur: a light pass that fades in from the top of
+                the blend, then a slightly stronger one under the footer.
+                Siblings of the copy, so the text itself stays sharp. Both
+                are light on purpose — the photo should still read as a
+                photo behind the title. */}
+      <span
+        aria-hidden
+        className="absolute inset-x-0 -top-24 bottom-0 mask-t-from-40% backdrop-blur-[2px]"
+      />
+      <span aria-hidden className="absolute inset-0 mask-t-from-50% backdrop-blur-xs" />
+      {/* Warm espresso tint, mixed from palette tokens only: Honey
+                Amber 900, pulled toward brown with Saffron Gold 900 and
+                deepened with Sarat Black. Translucent all the way down:
+                the photo shows through behind the title and place line,
+                and only the footer is close to solid. */}
+      <span
+        aria-hidden
+        className="from-honey-amber-900/85 via-honey-amber-900/50 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
+      />
+      <span
+        aria-hidden
+        className="from-saffron-gold-900/40 via-saffron-gold-900/20 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
+      />
+      <span
+        aria-hidden
+        className="from-sarat-black/45 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t to-transparent"
+      />
+
+      <Link
+        href={href}
+        className={cn(
+          // No ring of its own: the card-wide ring below stands in.
+          // The soft text shadow keeps the copy legible where a bright
+          // photo shows through the tint.
+          'text-shadow-sarat-black/40 relative flex flex-col gap-3 p-5 text-shadow-xs focus-visible:shadow-none! focus-visible:outline-none!',
+        )}
+      >
+        <div className="flex flex-col gap-2">
+          <h3 className="font-display line-clamp-3 text-2xl leading-7 font-semibold tracking-tight text-balance">
+            {title}
+          </h3>
+          {/* Place truncates, duration and rating never do: the row is
+                    always one line, so the dot can't dangle at a line end.
+                    The rating (when the listing has reviews) sits at the
+                    row's far end, under the title's last word. */}
+          <div className="flex items-center gap-2 text-sm text-white/85 rtl:text-base">
+            <MapPin className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{placeName}</span>
+            <span aria-hidden>·</span>
+            <span className="shrink-0">{durationLabel}</span>
+            {ratingDisplay && (
+              <span
+                role="img"
+                className="ms-auto flex shrink-0 items-center gap-1 ps-1"
+                // L11: sighted users see the review count next to the
+                // star; the label carries it too.
+                aria-label={tr('ratingLabelWithCount', {
+                  rating: experience.ratingAverage ?? 0,
+                  count: experience.ratingCount,
+                })}
+              >
+                <Star className="text-saffron-gold size-3.5 shrink-0 fill-current" aria-hidden />
+                <span className="font-medium text-white">{ratingDisplay}</span>
+                <span>({ratingCountDisplay})</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-white/25 pt-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {/* The host's face (initials until a portrait lands) — hosts
+                      are the product. Decorative: the name follows in text. */}
+            <Avatar
+              name={hostName}
+              src={experience.hostAvatar ?? undefined}
+              size="sm"
+              className="size-6 ring-1 ring-white/40"
+              aria-hidden
+            />
+            <span className="line-clamp-2 text-sm leading-tight text-white/85 rtl:text-base rtl:leading-snug">
+              {t('withHost', { name: hostName })}
+            </span>
+          </div>
+          <p className="flex shrink-0 flex-col items-end">
+            <Price
+              amount={experience.priceSar}
+              locale={locale}
+              className="text-xl leading-tight font-semibold"
+            />
+            <span className="text-sm leading-tight text-white/75 rtl:text-base">
+              {t('perPerson')}
+            </span>
+          </p>
+        </div>
+      </Link>
+    </>
+  );
+
   return (
     <div className="relative">
       <HoverLift>
@@ -192,21 +298,29 @@ export async function ExperienceCard({
               // 2.2.2 (no pause mechanism) — cards stay still; swiping is
               // manual.
               autoAdvanceMs={0}
+              overlay={overlay}
             />
           ) : (
-            // Same tap target as the carousel branch. aria-hidden +
-            // tabIndex -1: the text Link below carries the accessible
-            // name, so this adds no duplicate tab stop for AT.
-            <Link
-              href={href}
-              aria-hidden
-              tabIndex={-1}
-              className={cn('absolute inset-0', CATEGORY_PLACEHOLDER[experience.category])}
-            >
-              <span className="absolute inset-x-0 top-1/4 flex justify-center">
-                <PlaceholderIcon className="size-12 text-white/40" strokeWidth={1.5} aria-hidden />
-              </span>
-            </Link>
+            <>
+              {/* Same tap target as the carousel branch. aria-hidden +
+                  tabIndex -1: the text Link in the overlay carries the
+                  accessible name, so this adds no duplicate tab stop for AT. */}
+              <Link
+                href={href}
+                aria-hidden
+                tabIndex={-1}
+                className={cn('absolute inset-0', CATEGORY_PLACEHOLDER[experience.category])}
+              >
+                <span className="absolute inset-x-0 top-1/4 flex justify-center">
+                  <PlaceholderIcon
+                    className="size-12 text-white/40"
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                </span>
+              </Link>
+              <div className="pointer-events-none absolute inset-x-0 bottom-0">{overlay}</div>
+            </>
           )}
 
           {/* One badge on the photo. It is decoration over the tap layer,
@@ -236,114 +350,6 @@ export async function ExperienceCard({
               )}
             </span>
           )}
-
-          {/* Text over the photo. The scrim is sized from the text block
-              (it starts 96px above it), so a longer title lifts the blend
-              with it and the copy never sits on bare photo. */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0">
-            {/* Progressive blur: a light pass that fades in from the top of
-                the blend, then a slightly stronger one under the footer.
-                Siblings of the copy, so the text itself stays sharp. Both
-                are light on purpose — the photo should still read as a
-                photo behind the title. */}
-            <span
-              aria-hidden
-              className="absolute inset-x-0 -top-24 bottom-0 mask-t-from-40% backdrop-blur-[2px]"
-            />
-            <span aria-hidden className="absolute inset-0 mask-t-from-50% backdrop-blur-xs" />
-            {/* Warm espresso tint, mixed from palette tokens only: Honey
-                Amber 900, pulled toward brown with Saffron Gold 900 and
-                deepened with Sarat Black. Translucent all the way down:
-                the photo shows through behind the title and place line,
-                and only the footer is close to solid. */}
-            <span
-              aria-hidden
-              className="from-honey-amber-900/85 via-honey-amber-900/50 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
-            />
-            <span
-              aria-hidden
-              className="from-saffron-gold-900/40 via-saffron-gold-900/20 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
-            />
-            <span
-              aria-hidden
-              className="from-sarat-black/45 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t to-transparent"
-            />
-
-            <Link
-              href={href}
-              className={cn(
-                // No ring of its own: the card-wide ring below stands in.
-                // The soft text shadow keeps the copy legible where a bright
-                // photo shows through the tint.
-                'text-shadow-sarat-black/40 relative flex flex-col gap-3 p-5 text-shadow-xs focus-visible:shadow-none! focus-visible:outline-none!',
-                // The pager dots sit in the card's bottom edge; give them a
-                // row of their own under the footer.
-                photos.length > 1 && 'pb-8',
-              )}
-            >
-              <div className="flex flex-col gap-2">
-                <h3 className="font-display line-clamp-3 text-2xl leading-7 font-semibold tracking-tight text-balance">
-                  {title}
-                </h3>
-                {/* Place truncates, duration and rating never do: the row is
-                    always one line, so the dot can't dangle at a line end.
-                    The rating (when the listing has reviews) sits at the
-                    row's far end, under the title's last word. */}
-                <div className="flex items-center gap-2 text-sm text-white/85 rtl:text-base">
-                  <MapPin className="size-4 shrink-0" aria-hidden />
-                  <span className="truncate">{placeName}</span>
-                  <span aria-hidden>·</span>
-                  <span className="shrink-0">{durationLabel}</span>
-                  {ratingDisplay && (
-                    <span
-                      role="img"
-                      className="ms-auto flex shrink-0 items-center gap-1 ps-1"
-                      // L11: sighted users see the review count next to the
-                      // star; the label carries it too.
-                      aria-label={tr('ratingLabelWithCount', {
-                        rating: experience.ratingAverage ?? 0,
-                        count: experience.ratingCount,
-                      })}
-                    >
-                      <Star
-                        className="text-saffron-gold size-3.5 shrink-0 fill-current"
-                        aria-hidden
-                      />
-                      <span className="font-medium text-white">{ratingDisplay}</span>
-                      <span>({ratingCountDisplay})</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 border-t border-white/25 pt-3">
-                <div className="flex min-w-0 items-center gap-2">
-                  {/* The host's face (initials until a portrait lands) — hosts
-                      are the product. Decorative: the name follows in text. */}
-                  <Avatar
-                    name={hostName}
-                    src={experience.hostAvatar ?? undefined}
-                    size="sm"
-                    className="size-6 ring-1 ring-white/40"
-                    aria-hidden
-                  />
-                  <span className="line-clamp-2 text-sm leading-tight text-white/85 rtl:text-base rtl:leading-snug">
-                    {t('withHost', { name: hostName })}
-                  </span>
-                </div>
-                <p className="flex shrink-0 flex-col items-end">
-                  <Price
-                    amount={experience.priceSar}
-                    locale={locale}
-                    className="text-xl leading-tight font-semibold"
-                  />
-                  <span className="text-sm leading-tight text-white/75 rtl:text-base">
-                    {t('perPerson')}
-                  </span>
-                </p>
-              </div>
-            </Link>
-          </div>
 
           {/* Keyboard focus ring for the whole card, shown when either of
               its links takes focus. It is a stand-in element on purpose: a
