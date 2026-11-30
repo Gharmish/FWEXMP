@@ -88,13 +88,7 @@ export default async function WishlistPage({ params }: { params: Promise<{ local
                   <ExperienceCard
                     experience={experience}
                     locale={loc}
-                    actions={
-                      <WishlistButton
-                        slug={experience.slug}
-                        isSaved
-                        surface={experience.featured ? 'dark' : 'light'}
-                      />
-                    }
+                    actions={<WishlistButton slug={experience.slug} isSaved surface="light" />}
                   />
                 </StaggerItem>
               ))}
