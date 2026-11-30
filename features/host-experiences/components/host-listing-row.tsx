@@ -42,6 +42,12 @@ interface HostListingRowProps {
     nextStep?: string;
     noPhoto: string;
   };
+  /**
+   * A live listing with no weekdays: public, but no guest can book it.
+   * The badge, tone and link say so instead of a plain green "Live"
+   * (2026-11 UX audit P1-2).
+   */
+  needsDays?: boolean;
 }
 
 /**
@@ -51,13 +57,19 @@ interface HostListingRowProps {
  * that need the host's attention. The commission split lives on the
  * listing's own page, not on every row.
  */
-export function HostListingRow({ experience, stats, locale, copy }: HostListingRowProps) {
+export function HostListingRow({
+  experience,
+  stats,
+  locale,
+  copy,
+  needsDays = false,
+}: HostListingRowProps) {
   const rating =
     stats && stats.ratingAverage !== null ? formatRating(stats.ratingAverage, locale) : null;
   return (
     <li>
       <Link
-        href={`/host/experiences/${experience.id}`}
+        href={`/host/experiences/${experience.id}${needsDays ? '#availability' : ''}`}
         className="hover:bg-sarat-black/[0.02] flex items-center gap-4 p-4 transition-colors duration-200 sm:p-6"
       >
         <span className="bg-mist rounded-image relative size-16 shrink-0 overflow-hidden sm:size-20">
@@ -78,7 +90,13 @@ export function HostListingRow({ experience, stats, locale, copy }: HostListingR
             <span className="truncate text-base font-medium">
               <Localized locale={locale} en={experience.titleEn} ar={experience.titleAr} />
             </span>
-            <Badge className={STATUS_TONE[experience.status]}>{copy.status}</Badge>
+            <Badge
+              className={
+                needsDays ? 'bg-warning-surface text-warning' : STATUS_TONE[experience.status]
+              }
+            >
+              {copy.status}
+            </Badge>
           </span>
           <span className="text-sarat-black-600 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
             {experience.placeName !== '' && (
@@ -115,7 +133,11 @@ export function HostListingRow({ experience, stats, locale, copy }: HostListingR
             <span
               className={cn(
                 'text-sm font-medium',
-                experience.status === 'changes_requested' ? 'text-rijal-clay' : 'text-sarat-black',
+                experience.status === 'changes_requested'
+                  ? 'text-rijal-clay'
+                  : needsDays
+                    ? 'text-warning'
+                    : 'text-sarat-black',
               )}
             >
               {copy.nextStep}

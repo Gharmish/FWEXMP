@@ -18,4 +18,12 @@
 // acceptances of the 2026-08-02 wording carried over to text the guest
 // never saw (#105). Bumped 2026-10-30 to the date of that change;
 // lib/legal.test.ts now pins the legal copy to this version.
-export const CURRENT_TERMS_VERSION = '2026-10-11';
+//
+// 2026-11-30: the Terms' Gharmish Credit clause and the Cancellation
+// policy told a guest who booked without an account to sign in by
+// EMAIL to see their credit. An email sign-in never claims that
+// booking's guest row (#57) — the working route is the booking's mobile
+// number on the booking device, which the product has said since
+// 2026-10-12. The instruction is how a guest reaches their money, so it
+// is a material change: bumped (2026-11 UX audit P1-5, owner-approved).
+export const CURRENT_TERMS_VERSION = '2026-11-30';

@@ -77,24 +77,27 @@ export default async function HostExperiencesIndexPage({
 
   const renderRow = (experience: HostExperienceRow) => {
     const s = stats.get(experience.id);
+    // Public but unbookable: no weekday is open, so every date is closed.
+    const needsDays = experience.status === 'live' && experience.availabilityWeekdays.length === 0;
     return (
       <HostListingRow
         key={experience.id}
         experience={experience}
         stats={s}
         locale={loc}
+        needsDays={needsDays}
         copy={{
-          status: t(`experiences.status.${experience.status}`),
+          status: needsDays ? tIndex('liveNoDates') : t(`experiences.status.${experience.status}`),
           perPerson: t('experiences.perPerson'),
           daysPerWeek:
             experience.availabilityWeekdays.length === 0
-              ? '—'
+              ? tIndex('noDays')
               : t('experiences.daysPerWeek', {
                   count: experience.availabilityWeekdays.length,
                 }),
           bookings30d: tIndex('bookings30d', { count: s?.bookings30d ?? 0 }),
           noRating: tIndex('noRating'),
-          nextStep: nextStepFor(experience.status),
+          nextStep: needsDays ? tIndex('nextStep.liveNoDays') : nextStepFor(experience.status),
           noPhoto: tIndex('noPhoto'),
         }}
       />

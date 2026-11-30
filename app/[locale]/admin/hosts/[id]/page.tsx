@@ -309,6 +309,8 @@ export default async function AdminHostDetailPage({
               suspendConfirm: t('hostActions.suspendConfirm'),
               unsuspendLabel: t('hostActions.unsuspend'),
               unsuspendPending: t('hostActions.unsuspendPending'),
+              suspendNotesLabel: t('hostActions.suspendNotesLabel'),
+              suspendNotesHint: t('hostActions.suspendNotesHint'),
               notesLabel: t('hostActions.notesLabel'),
               notesHint: t('hostActions.notesHint'),
               // Pre-translated on the server so the client doesn't need

@@ -138,6 +138,10 @@ export default async function EditExperiencePage({
   const readiness = listingReadiness(experience, momentRows.length);
   const blockers = publishBlockers(readiness);
   const isPublic = experience.status === 'live' || experience.status === 'paused';
+  // Live with no weekday open: public, but every date is closed, so no
+  // guest can book it. Say so here — the list badge and Today link land
+  // on this page (2026-11 UX audit P1-2).
+  const needsDays = experience.status === 'live' && experience.availabilityWeekdays.length === 0;
   const readinessKeys = [
     'title',
     'description',
@@ -286,13 +290,26 @@ export default async function EditExperiencePage({
 
         {/* Readiness first: what's left before this can go to review,
             then the buttons that act on it. */}
+        {needsDays && (
+          <p
+            role="status"
+            className="bg-warning-surface text-warning rounded-card mt-12 p-4 text-sm leading-relaxed font-medium"
+          >
+            {t('edit.liveNoDays')}{' '}
+            <a href="#availability" className="underline underline-offset-4">
+              {t('edit.liveNoDaysCta')}
+            </a>
+          </p>
+        )}
         {experience.status !== 'archived' && (
-          <div className="mt-12">
+          <div className={needsDays ? 'mt-6' : 'mt-12'}>
             <ReadinessCard
               items={readiness}
               compact={isPublic}
               copy={{
-                heading: t('readiness.heading'),
+                // "Ready to submit?" on a listing that is already public
+                // asked the host to submit something that has no submit.
+                heading: isPublic ? t('readiness.headingPublic') : t('readiness.heading'),
                 progress: (done, total) => t('readiness.progress', { done, total }),
                 allDone: t('readiness.allDone'),
                 recommendedLabel: t('readiness.recommendedLabel'),

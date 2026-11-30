@@ -166,7 +166,7 @@ export async function getHostTodayFacts(): Promise<HostTodayFacts | null> {
   // isn't typed by the driver and fails to serialize.
   const since = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
   try {
-    const [[listings], changesRequested, [cancellations]] = await Promise.all([
+    const [[listings], changesRequested, liveWithoutDays, [cancellations]] = await Promise.all([
       db
         .select({
           total: sql<number>`count(*)::int`,
@@ -183,6 +183,17 @@ export async function getHostTodayFacts(): Promise<HostTodayFacts | null> {
         .select({ id: experiences.id, titleEn: experiences.titleEn, titleAr: experiences.titleAr })
         .from(experiences)
         .where(and(eq(experiences.hostId, ref.id), eq(experiences.status, 'changes_requested')))
+        .limit(3),
+      db
+        .select({ id: experiences.id, titleEn: experiences.titleEn, titleAr: experiences.titleAr })
+        .from(experiences)
+        .where(
+          and(
+            eq(experiences.hostId, ref.id),
+            eq(experiences.status, 'live'),
+            sql`cardinality(${experiences.availabilityWeekdays}) = 0`,
+          ),
+        )
         .limit(3),
       db
         .select({
@@ -204,6 +215,7 @@ export async function getHostTodayFacts(): Promise<HostTodayFacts | null> {
         withHero: listings?.withHero ?? 0,
       },
       changesRequested,
+      liveWithoutDays,
       cancellations12m: cancellations?.cancellations12m ?? 0,
       bookings12m: cancellations?.bookings12m ?? 0,
     };
