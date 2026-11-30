@@ -17,6 +17,10 @@ interface Copy {
   suspendConfirm: string;
   unsuspendLabel: string;
   unsuspendPending: string;
+  /** The suspend note is emailed to the host as the reason — say so. */
+  suspendNotesLabel: string;
+  suspendNotesHint: string;
+  /** The restore note is internal: status history only. */
   notesLabel: string;
   notesHint: string;
   /** Already-translated, ICU-pluralised. Empty string = hide the notice. */
@@ -76,7 +80,7 @@ export function HostActions({ hostId, status, locale, copy }: HostActionsProps) 
           <input type="hidden" name="hostId" value={hostId} />
           <input type="hidden" name="locale" value={locale} />
           <label htmlFor={suspendNotesId} className="text-sm font-medium">
-            {copy.notesLabel}
+            {copy.suspendNotesLabel}
           </label>
           <textarea
             id={suspendNotesId}
@@ -85,7 +89,7 @@ export function HostActions({ hostId, status, locale, copy }: HostActionsProps) 
             maxLength={2000}
             className={TEXTAREA_CLASS}
           />
-          <p className="text-sarat-black-600 text-xs">{copy.notesHint}</p>
+          <p className="text-sarat-black-600 text-xs">{copy.suspendNotesHint}</p>
           {suspendError && (
             <p role="alert" className="text-al-qatt-red-800 text-sm">
               {suspendError}

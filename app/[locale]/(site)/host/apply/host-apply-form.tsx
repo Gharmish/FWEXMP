@@ -19,6 +19,10 @@ import {
   isRequiredDocument,
   validateDocument,
 } from '@/features/host-applications/lib/documents';
+import {
+  isShrinkableDocument,
+  shrinkDocumentImage,
+} from '@/features/host-applications/lib/shrink-document';
 // P2-25: the same schema the server action validates with, so a missing
 // or malformed field is caught before the (possibly multi-MB) upload,
 // not after.
@@ -347,6 +351,35 @@ export function HostApplyForm({
       else next.delete(type);
       return next;
     });
+  }
+
+  /**
+   * A picked PHOTO is shrunk in the browser before it counts toward the
+   * 4MB submission (2026-11 UX audit P1-6): the smaller JPEG replaces the
+   * pick inside the input itself, so the form posts it natively. A PDF,
+   * a browser without `DataTransfer`, or a failed re-encode leaves the
+   * host's own file in place — the size checks then apply as before.
+   */
+  async function onFilePicked(type: HostDocumentType, input: HTMLInputElement) {
+    const picked = input.files?.[0] ?? null;
+    if (!picked || !isShrinkableDocument(picked)) {
+      onFileChange(type, picked);
+      return;
+    }
+    const smaller = await shrinkDocumentImage(picked);
+    // The host may have picked again (or cleared the field) meanwhile;
+    // that later pick runs its own pass.
+    if (input.files?.[0] !== picked) return;
+    if (smaller !== picked) {
+      try {
+        const transfer = new DataTransfer();
+        transfer.items.add(smaller);
+        input.files = transfer.files;
+      } catch {
+        // Keep the original file.
+      }
+    }
+    onFileChange(type, input.files?.[0] ?? picked);
   }
 
   /**
@@ -811,7 +844,7 @@ export function HostApplyForm({
                   required={needsFile}
                   aria-invalid={errorCode ? 'true' : undefined}
                   aria-describedby={errorCode ? errId : undefined}
-                  onChange={(e) => onFileChange(type, e.target.files?.[0] ?? null)}
+                  onChange={(e) => void onFilePicked(type, e.currentTarget)}
                   className={cn(
                     'rounded-input border-sarat-black/20 text-sarat-black w-full border bg-white px-4 py-3 text-sm',
                     'file:me-3 file:cursor-pointer file:border-0 file:bg-transparent file:p-0 file:text-sm file:font-medium',

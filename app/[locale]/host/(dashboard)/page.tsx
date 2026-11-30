@@ -172,6 +172,20 @@ export default async function HostDashboardPage({
       });
     }
   }
+  if (facts && !suspended) {
+    // Public but unbookable — the host is the one person who can open
+    // dates, and a green "Live" told them nothing was wrong.
+    for (const listing of facts.liveWithoutDays) {
+      attentionLinks.push({
+        key: `no-days-${listing.id}`,
+        href: `/host/experiences/${listing.id}#availability`,
+        label: t('attention.liveNoDays', {
+          title: pickLocalized(loc, listing.titleEn, listing.titleAr),
+        }),
+        tone: 'bg-warning-surface text-warning',
+      });
+    }
+  }
   if (reviewPage.unreplied > 0) {
     attentionLinks.push({
       key: 'reviews',
