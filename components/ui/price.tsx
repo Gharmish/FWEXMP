@@ -14,17 +14,17 @@ interface PriceProps {
 }
 
 /**
- * Render a Saudi Riyal price as `SAR <number>` (English) or
- * `<number> <symbol>` (Arabic), matching local convention (BRIEF §4).
- * English uses the visible ISO code — international guests (and machine
- * readers walking the DOM) can't be assumed to know the Riyal glyph, so
- * the currency must survive as text. Arabic keeps the official symbol,
- * which is native to the audience; the glyph scales with the text and
- * inherits its color. An `aria-label` carries the spoken form
- * (`SAR 480` / `480 ر.س`) for AT.
+ * Render a Saudi Riyal price with the official Riyal symbol in both
+ * languages (BRIEF §4): `<symbol> <number>` in English, `<number> <symbol>`
+ * in Arabic. The glyph scales with the text and inherits its color. It is
+ * decorative; the `aria-label` carries the currency as text (`SAR 480` /
+ * `480 ر.س`), so assistive tech still hears it. English showed the
+ * visible ISO code until 2026-11-30, when the owner asked for the symbol
+ * everywhere.
  */
 export function Price({ amount, locale, className, symbolClassName }: PriceProps) {
   const number = formatRiyalAmount(amount, locale);
+  const symbol = <RiyalSymbol className={symbolClassName} />;
 
   return (
     <span
@@ -36,13 +36,11 @@ export function Price({ amount, locale, className, symbolClassName }: PriceProps
         {locale === 'ar' ? (
           <>
             {number}
-            <RiyalSymbol className={symbolClassName} />
+            {symbol}
           </>
         ) : (
           <>
-            <span className={cn('text-[0.72em] font-medium tracking-[0.02em]', symbolClassName)}>
-              SAR
-            </span>
+            {symbol}
             {number}
           </>
         )}

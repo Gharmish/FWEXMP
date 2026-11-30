@@ -42,18 +42,13 @@ export function ActiveFilters({ criteria, cities, onRemove }: ActiveFiltersProps
     const bucketText = t(`price.${criteria.priceBucket}`);
     tokens.push({
       key: 'price',
-      // English prices render the ISO code (Price's treatment), Arabic the
-      // official glyph — the token must use the same mark as the cards.
-      label:
-        locale === 'ar' ? (
-          <>
-            <RiyalSymbol className="h-[0.85em] align-[-0.05em]" /> {bucketText}
-          </>
-        ) : (
-          <>
-            <span className="text-[0.72em] font-medium tracking-[0.02em]">SAR</span> {bucketText}
-          </>
-        ),
+      // Both languages use the official glyph (Price's treatment) — the
+      // token must use the same mark as the cards.
+      label: (
+        <>
+          <RiyalSymbol className="h-[0.85em] align-[-0.05em]" /> {bucketText}
+        </>
+      ),
       ariaLabel: locale === 'ar' ? `${bucketText} ر.س` : `SAR ${bucketText}`,
       patch: { priceBucket: null },
     });
