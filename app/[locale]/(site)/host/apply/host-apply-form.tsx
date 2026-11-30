@@ -23,6 +23,7 @@ import {
   isShrinkableDocument,
   shrinkDocumentImage,
 } from '@/features/host-applications/lib/shrink-document';
+import { hasSubmittedNewFile, submittedDocumentBytes } from './submitted-documents';
 // P2-25: the same schema the server action validates with, so a missing
 // or malformed field is caught before the (possibly multi-MB) upload,
 // not after.
@@ -451,7 +452,9 @@ export function HostApplyForm({
   // submission dies before the action runs, so refuse it here with the
   // reason (2026-09 engineering audit DEPS-06).
   const [docBytes, setDocBytes] = useState<Partial<Record<HostDocumentType, number>>>({});
-  const totalDocBytes = Object.values(docBytes).reduce((sum, bytes) => sum + (bytes ?? 0), 0);
+  // Only the slots the current identity type renders are posted; a file
+  // picked before switching individual <-> company must not count.
+  const totalDocBytes = submittedDocumentBytes(docBytes, identityType);
   const documentsTooLarge = totalDocBytes > MAX_SUBMISSION_BYTES;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -931,7 +934,7 @@ export function HostApplyForm({
           pending={copy.pending}
           uploading={copy.uploading}
           submit={copy.submit}
-          hasNewFiles={filledDocTypes.size > 0}
+          hasNewFiles={hasSubmittedNewFile(filledDocTypes, identityType)}
         />
       </div>
     </form>
