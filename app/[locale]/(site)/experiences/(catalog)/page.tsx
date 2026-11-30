@@ -238,7 +238,7 @@ export default async function ExperiencesIndexPage({
                           <WishlistButton
                             slug={experience.slug}
                             isSaved={savedSlugs.has(experience.slug)}
-                            surface={experience.featured ? 'dark' : 'light'}
+                            surface="light"
                           />
                         }
                       />
@@ -308,7 +308,7 @@ export default async function ExperiencesIndexPage({
                               <WishlistButton
                                 slug={experience.slug}
                                 isSaved={savedSlugs.has(experience.slug)}
-                                surface={experience.featured ? 'dark' : 'light'}
+                                surface="light"
                               />
                             }
                           />

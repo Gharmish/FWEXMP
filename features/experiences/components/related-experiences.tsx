@@ -65,7 +65,7 @@ export async function RelatedExperiences({
               <WishlistButton
                 slug={experience.slug}
                 isSaved={saved.has(experience.slug)}
-                surface={experience.featured ? 'dark' : 'light'}
+                surface="light"
               />
             }
           />

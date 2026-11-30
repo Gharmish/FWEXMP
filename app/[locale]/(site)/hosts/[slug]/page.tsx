@@ -300,7 +300,7 @@ export default async function HostProfilePage({
                     <WishlistButton
                       slug={experience.slug}
                       isSaved={savedSlugs.has(experience.slug)}
-                      surface={experience.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />

@@ -394,7 +394,7 @@ async function CatalogSections({ locale }: { locale: Locale }) {
                     <WishlistButton
                       slug={e.slug}
                       isSaved={savedSlugs.has(e.slug)}
-                      surface={e.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />
@@ -427,7 +427,7 @@ async function CatalogSections({ locale }: { locale: Locale }) {
                     <WishlistButton
                       slug={e.slug}
                       isSaved={savedSlugs.has(e.slug)}
-                      surface={e.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />
