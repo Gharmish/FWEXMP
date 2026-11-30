@@ -29,6 +29,7 @@ import {
   EMAIL_LOGO_URL,
   KSA_TIME,
   KSA_DATE,
+  emailDateTime,
   lifecycleDetails,
   hostEmailContext,
   hostRows,
@@ -348,7 +349,7 @@ export async function sendBookingRequestReceivedEmail(reference: string): Promis
     const d = new Date(booking.approvalDeadline);
     rows.push({
       label: t('approvalDeadlineLabel'),
-      value: `${formatDate(d, locale, 'gregory', KSA_DATE)}, ${formatTime(d, locale, KSA_TIME)}`,
+      value: emailDateTime(d, locale),
     });
   }
 
@@ -417,7 +418,7 @@ export async function sendBookingApprovedEmail(reference: string): Promise<void>
     const d = new Date(booking.paymentDeadline);
     rows.push({
       label: t('paymentDeadlineLabel'),
-      value: `${formatDate(d, locale, 'gregory', KSA_DATE)}, ${formatTime(d, locale, KSA_TIME)}`,
+      value: emailDateTime(d, locale),
     });
   }
 
@@ -519,7 +520,7 @@ export async function sendBookingAwaitingPaymentEmail(
   const rows = details.rows;
   rows.push({ label: t('totalLabel'), value: formatSAR(booking.totalAmountSar, locale) });
   // Date AND time — the spot is released at a wall-clock moment.
-  const deadlineValue = `${formatDate(deadline, locale, 'gregory', KSA_DATE)}, ${formatTime(deadline, locale, KSA_TIME)}`;
+  const deadlineValue = emailDateTime(deadline, locale);
   rows.push({ label: t('paymentDeadlineLabel'), value: deadlineValue });
 
   const payUrl = guestBookingUrls(locale, reference, booking.experienceSlug).pay;
@@ -885,7 +886,7 @@ export async function sendBookingPaymentFailedEmail(reference: string): Promise<
     const d = new Date(booking.paymentDeadline);
     rows.push({
       label: t('paymentDeadlineLabel'),
-      value: `${formatDate(d, locale, 'gregory', KSA_DATE)}, ${formatTime(d, locale, KSA_TIME)}`,
+      value: emailDateTime(d, locale),
     });
   }
 

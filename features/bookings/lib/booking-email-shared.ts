@@ -13,6 +13,7 @@ import { startInstant } from '@/features/bookings/lib/cancellation';
 import { bookingOptions } from '@/features/bookings/lib/policy';
 import { getExperienceForBooking } from '@/features/experiences/queries';
 import { type ReceiptRow } from './booking-email-render';
+import { KSA_TIME, KSA_DATE, emailDateTime } from './booking-email-datetime';
 
 /**
  * Helpers every booking email builds on: the brand logo URL, KSA date
@@ -42,24 +43,7 @@ export function emailHero(
   return { url, alt: alt ?? 'Gharmish' };
 }
 
-/**
- * Email dates/times ALWAYS render in KSA wall-clock time, explicitly
- * (2026-07 audit M7). Before this, `new Date('YYYY-MM-DDTHH:mm:00')`
- * parsed in the server zone and formatted in the server zone — correct
- * on UTC Vercel only because the two cancelled out, and one "helpful"
- * tz added to a formatter would have shifted every receipt 3h. Parsing
- * now pins +03:00 via `startInstant` and formatting pins Asia/Riyadh.
- * (This also fixed a real bug: deadline dates formatted in server UTC
- * showed the previous DAY for deadlines before 3am KSA.)
- */
-export const KSA_TIME: Intl.DateTimeFormatOptions = { timeZone: 'Asia/Riyadh' };
-
-export const KSA_DATE: Intl.DateTimeFormatOptions = {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'Asia/Riyadh',
-};
+export { KSA_TIME, KSA_DATE, emailDateTime };
 
 /**
  * Numeric `dd/MM/yyyy`, always Latin. The PDF renderer can't mix an Arabic
