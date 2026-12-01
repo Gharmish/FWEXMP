@@ -23,6 +23,12 @@ import {
   isShrinkableDocument,
   shrinkDocumentImage,
 } from '@/features/host-applications/lib/shrink-document';
+import {
+  hasSubmittedNewFile,
+  submittedDocumentBytes,
+  unmountedDocumentTypes,
+  withoutDocumentTypes,
+} from './submitted-documents';
 // P2-25: the same schema the server action validates with, so a missing
 // or malformed field is caught before the (possibly multi-MB) upload,
 // not after.
@@ -332,6 +338,26 @@ export function HostApplyForm({
     );
   }
 
+  /**
+   * Switching individual <-> company unmounts the other type's file
+   * inputs. A file input cannot be restored, so the bytes, "new file" flag
+   * and pre-upload error kept for those slots describe nothing the form
+   * will post: drop them, or a round trip back to the first type counts a
+   * file that is no longer there (#465 review, 2026-12-01).
+   */
+  function onIdentityTypeChange(next: HostIdentityType) {
+    const gone = unmountedDocumentTypes(identityType, next);
+    setIdentityType(next);
+    if (gone.length === 0) return;
+    setDocBytes((current) => withoutDocumentTypes(current, gone));
+    setFileErrors((current) => withoutDocumentTypes(current, gone));
+    setFilledDocTypes((current) => {
+      const kept = new Set(current);
+      for (const type of gone) kept.delete(type);
+      return kept;
+    });
+  }
+
   function onFileChange(type: HostDocumentType, file: File | null) {
     setDocBytes((current) => ({ ...current, [type]: file && file.size > 0 ? file.size : 0 }));
     setFileErrors((current) => {
@@ -451,7 +477,9 @@ export function HostApplyForm({
   // submission dies before the action runs, so refuse it here with the
   // reason (2026-09 engineering audit DEPS-06).
   const [docBytes, setDocBytes] = useState<Partial<Record<HostDocumentType, number>>>({});
-  const totalDocBytes = Object.values(docBytes).reduce((sum, bytes) => sum + (bytes ?? 0), 0);
+  // Only the slots the current identity type renders are posted; a file
+  // picked before switching individual <-> company must not count.
+  const totalDocBytes = submittedDocumentBytes(docBytes, identityType);
   const documentsTooLarge = totalDocBytes > MAX_SUBMISSION_BYTES;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -630,7 +658,7 @@ export function HostApplyForm({
                     name="identityType"
                     value={value}
                     checked={checked}
-                    onChange={() => setIdentityType(value)}
+                    onChange={() => onIdentityTypeChange(value)}
                     className="sr-only"
                   />
                   {label}
@@ -931,7 +959,7 @@ export function HostApplyForm({
           pending={copy.pending}
           uploading={copy.uploading}
           submit={copy.submit}
-          hasNewFiles={filledDocTypes.size > 0}
+          hasNewFiles={hasSubmittedNewFile(filledDocTypes, identityType)}
         />
       </div>
     </form>
