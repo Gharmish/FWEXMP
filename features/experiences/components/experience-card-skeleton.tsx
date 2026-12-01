@@ -1,4 +1,10 @@
 import { Skeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/utils';
+
+interface ExperienceCardSkeletonProps {
+  /** Mirror `ExperienceCard`'s `wide` variant: square from `lg` up. */
+  wide?: boolean;
+}
 
 /**
  * Loading stand-in shaped like the real ExperienceCard: one 3:4 portrait
@@ -7,9 +13,14 @@ import { Skeleton } from '@/components/ui/skeleton';
  * causes no shift — hand-rolled skeletons had drifted to other ratios and
  * gaps.
  */
-export function ExperienceCardSkeleton() {
+export function ExperienceCardSkeleton({ wide = false }: ExperienceCardSkeletonProps) {
   return (
-    <div className="rounded-card border-sarat-black/12 bg-mist relative aspect-[3/4] w-full overflow-hidden border">
+    <div
+      className={cn(
+        'rounded-card border-sarat-black/12 bg-mist relative aspect-[3/4] w-full overflow-hidden border',
+        wide && 'lg:aspect-square',
+      )}
+    >
       <div className="absolute inset-x-0 bottom-0 flex flex-col gap-3 p-5">
         <div className="flex flex-col gap-2">
           <Skeleton className="h-7 w-4/5" />

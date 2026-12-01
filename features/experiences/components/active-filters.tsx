@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { RiyalSymbol } from '@/components/ui/riyal-symbol';
 import { toArabicText } from '@/features/experiences/lib/arabic-content';
 import type { ExperienceCriteria } from '@/features/experiences/lib/search';
+import { priceBucketAriaLabel } from '@/features/experiences/lib/price-bucket-label';
 
 interface ActiveFiltersProps {
   criteria: ExperienceCriteria;
@@ -49,7 +50,7 @@ export function ActiveFilters({ criteria, cities, onRemove }: ActiveFiltersProps
           <RiyalSymbol className="h-[0.85em] align-[-0.05em]" /> {bucketText}
         </>
       ),
-      ariaLabel: locale === 'ar' ? `${bucketText} ر.س` : `SAR ${bucketText}`,
+      ariaLabel: priceBucketAriaLabel(bucketText, locale),
       patch: { priceBucket: null },
     });
   }

@@ -10,6 +10,7 @@ import { RiyalSymbol } from '@/components/ui/riyal-symbol';
 import { cn } from '@/lib/utils';
 import { GuestStepper } from '@/features/experiences/components/guest-stepper';
 import { toArabicText } from '@/features/experiences/lib/arabic-content';
+import { priceBucketAriaLabel } from '@/features/experiences/lib/price-bucket-label';
 import {
   DAY_PRESETS,
   DURATION_BUCKETS,
@@ -95,6 +96,8 @@ function FilterSheetBody({
             <Pill
               key={bucket}
               selected={draft.priceBucket === bucket}
+              // The glyph is aria-hidden: speak the currency from the label.
+              aria-label={priceBucketAriaLabel(t(`price.${bucket}`), locale)}
               onClick={() =>
                 setDraft((d) => ({ ...d, priceBucket: d.priceBucket === bucket ? null : bucket }))
               }
