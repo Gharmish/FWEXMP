@@ -228,9 +228,11 @@ export async function ExperienceCard({
                 role="img"
                 className="ms-auto flex shrink-0 items-center gap-1 ps-1"
                 // L11: sighted users see the review count next to the
-                // star; the label carries it too.
+                // star; the label carries it too. The rating is the
+                // one-decimal value shown, not the raw average (which
+                // ICU would read out as e.g. 4.667).
                 aria-label={tr('ratingLabelWithCount', {
-                  rating: experience.ratingAverage ?? 0,
+                  rating: ratingDisplay,
                   count: experience.ratingCount,
                 })}
               >
