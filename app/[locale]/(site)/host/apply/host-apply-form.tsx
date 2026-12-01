@@ -23,7 +23,12 @@ import {
   isShrinkableDocument,
   shrinkDocumentImage,
 } from '@/features/host-applications/lib/shrink-document';
-import { hasSubmittedNewFile, submittedDocumentBytes } from './submitted-documents';
+import {
+  hasSubmittedNewFile,
+  submittedDocumentBytes,
+  unmountedDocumentTypes,
+  withoutDocumentTypes,
+} from './submitted-documents';
 // P2-25: the same schema the server action validates with, so a missing
 // or malformed field is caught before the (possibly multi-MB) upload,
 // not after.
@@ -333,6 +338,26 @@ export function HostApplyForm({
     );
   }
 
+  /**
+   * Switching individual <-> company unmounts the other type's file
+   * inputs. A file input cannot be restored, so the bytes, "new file" flag
+   * and pre-upload error kept for those slots describe nothing the form
+   * will post: drop them, or a round trip back to the first type counts a
+   * file that is no longer there (#465 review, 2026-12-01).
+   */
+  function onIdentityTypeChange(next: HostIdentityType) {
+    const gone = unmountedDocumentTypes(identityType, next);
+    setIdentityType(next);
+    if (gone.length === 0) return;
+    setDocBytes((current) => withoutDocumentTypes(current, gone));
+    setFileErrors((current) => withoutDocumentTypes(current, gone));
+    setFilledDocTypes((current) => {
+      const kept = new Set(current);
+      for (const type of gone) kept.delete(type);
+      return kept;
+    });
+  }
+
   function onFileChange(type: HostDocumentType, file: File | null) {
     setDocBytes((current) => ({ ...current, [type]: file && file.size > 0 ? file.size : 0 }));
     setFileErrors((current) => {
@@ -633,7 +658,7 @@ export function HostApplyForm({
                     name="identityType"
                     value={value}
                     checked={checked}
-                    onChange={() => setIdentityType(value)}
+                    onChange={() => onIdentityTypeChange(value)}
                     className="sr-only"
                   />
                   {label}
