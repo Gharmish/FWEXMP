@@ -30,23 +30,44 @@ import { PhotoCarousel } from '@/components/ui/photo-carousel';
 /**
  * Presentational experience card — a 3:4 portrait photo card (owner
  * mockups, 2026-11-30). The listing's cover photo fills the card edge to
- * edge; its lower part melts into a warm espresso scrim with a progressive
- * blur behind the text, so the copy stays sharp on any photo. On the
- * scrim: title, place · duration with the rating at the row's end, a
- * hairline, then the host (portrait + "With {name}") at the start and the
- * price stacked over "per guest" at the end. One badge sits on the photo's top-start corner: the Gharmish
- * Original pill on featured listings, otherwise the booking state.
+ * edge. Its upper half is left untouched; the lower part darkens into a
+ * neutral black fade with a light progressive blur behind the text
+ * (owner mockups, 2026-12-01 — the fade was a warm espresso tint before),
+ * so the copy stays sharp on any photo. On the fade: title, place ·
+ * duration with the rating at the row's end, a hairline, then the host
+ * (portrait + "With {name}") at the start and the price stacked over
+ * "per guest" at the end. One badge sits on the photo's top-start corner:
+ * the Gharmish Original pill on featured listings, otherwise the booking
+ * state.
  *
  * The photo layer is the tap target (carousel slide link, or the
- * placeholder link when there is no photo yet); the text sits above it
- * with pointer events off, so a tap anywhere opens the listing and a
- * horizontal swipe anywhere pages the gallery. The text block is still a
- * real Link for keyboard and assistive tech.
+ * placeholder link when there is no photo yet); the fade, the blur and
+ * the text sit above it with pointer events off, so a tap anywhere opens
+ * the listing and a horizontal swipe anywhere pages the gallery. The text
+ * block is still a real Link for keyboard and assistive tech.
  *
  * Deliberate departures from BRIEF §3, all asked for with the mockups:
  * the card carries the overlay shadow, the title and price are 600, the
  * Original sparkle is filled, and the content inset is 20px.
  */
+
+/**
+ * The black fade, in Sarat Black. Measured on the card: clear down to 48%
+ * of the card's height, then 10% at 58%, 38% at 70%, 72% at 85% and 94%
+ * at the bottom edge — one continuous gradient, so no edge shows where
+ * the host and price row begins. These are the owner's starting numbers
+ * (44 / 55 / 68 / 84%, at 12 / 48 / 82 / 96%) moved down and lightened
+ * after the owner asked for more of the photo to show (2026-12-01).
+ *
+ * The layer is anchored to the card's bottom and is 52% of the card tall
+ * (`cqh` reads the card, a size container), which is where the stops
+ * come from: 58% of the card is 19.23% of the layer, and so on. Where the
+ * text block is too tall for that — a three-line title — the layer grows
+ * to the text plus 32px instead, so the first line of the title never
+ * sits on bare photo.
+ */
+const FADE =
+  'absolute inset-x-0 bottom-0 h-[max(52cqh,calc(100%+2rem))] bg-[linear-gradient(to_bottom,transparent,--alpha(var(--color-sarat-black)/10%)_19.23%,--alpha(var(--color-sarat-black)/38%)_42.31%,--alpha(var(--color-sarat-black)/72%)_71.15%,--alpha(var(--color-sarat-black)/94%))]';
 
 /** Badge laid over the photo's top-start corner. */
 const BADGE =
@@ -158,47 +179,34 @@ export async function ExperienceCard({
     experience.ratingAverage !== null ? formatRating(experience.ratingAverage, locale) : null;
   const ratingCountDisplay = formatInteger(experience.ratingCount, locale);
 
-  // Text over the photo. The scrim is sized from the text block (it starts
-  // 96px above it), so a longer title lifts the blend with it and the copy
-  // never sits on bare photo. With photos, the carousel lays this over its
-  // slides and centres its position marks on the block's top edge, 12px
-  // above the title; without, the card lays it over the placeholder.
+  // Text over the photo, with the fade and blur behind it. With photos,
+  // the carousel lays this over its slides and centres its position marks
+  // on the text block's top edge, 12px above the title; without, the card
+  // lays it over the placeholder. Either way the wrapper is anchored to
+  // the card's bottom with pointer events off.
   const overlay = (
     <>
-      {/* Progressive blur: a light pass that fades in from the top of
-                the blend, then a slightly stronger one under the footer.
-                Siblings of the copy, so the text itself stays sharp. Both
-                are light on purpose — the photo should still read as a
-                photo behind the title. */}
+      {/* Progressive blur over the photo's lower part only: a 2px pass
+          that fades in from just above the title, then a second pass
+          under the host and price. The two compound to about 4px at the
+          bottom edge. Siblings of the copy, so the text, the position
+          marks, the portrait and the price stay sharp. */}
       <span
         aria-hidden
-        className="absolute inset-x-0 -top-24 bottom-0 mask-t-from-40% backdrop-blur-[2px]"
-      />
-      <span aria-hidden className="absolute inset-0 mask-t-from-50% backdrop-blur-xs" />
-      {/* Warm espresso tint, mixed from palette tokens only: Honey
-                Amber 900, pulled toward brown with Saffron Gold 900 and
-                deepened with Sarat Black. Translucent all the way down:
-                the photo shows through behind the title and place line,
-                and only the footer is close to solid. */}
-      <span
-        aria-hidden
-        className="from-honey-amber-900/85 via-honey-amber-900/50 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
+        className="absolute inset-x-0 bottom-0 h-[44cqh] mask-t-from-60% backdrop-blur-[2px]"
       />
       <span
         aria-hidden
-        className="from-saffron-gold-900/40 via-saffron-gold-900/20 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t via-55% to-transparent"
+        className="absolute inset-x-0 bottom-0 h-[30cqh] mask-t-from-30% backdrop-blur-[3.5px]"
       />
-      <span
-        aria-hidden
-        className="from-sarat-black/45 absolute inset-x-0 -top-24 bottom-0 bg-linear-to-t to-transparent"
-      />
+      <span aria-hidden className={FADE} />
 
       <Link
         href={href}
         className={cn(
           // No ring of its own: the card-wide ring below stands in.
           // The soft text shadow keeps the copy legible where a bright
-          // photo shows through the tint.
+          // photo shows through the top of the fade.
           'text-shadow-sarat-black/40 relative flex flex-col gap-3 p-5 text-shadow-xs focus-visible:shadow-none! focus-visible:outline-none!',
         )}
       >
@@ -270,7 +278,9 @@ export async function ExperienceCard({
         <div
           data-slot="card"
           className={cn(
-            'group/card rounded-card bg-honey-amber-900 shadow-overlay relative isolate aspect-[3/4] w-full overflow-hidden text-white',
+            // A size container, so the fade and blur can measure the
+            // card's height (`cqh`) from inside the text overlay.
+            'group/card rounded-card bg-honey-amber-900 shadow-overlay @container-size relative isolate aspect-[3/4] w-full overflow-hidden text-white',
             wide && 'lg:aspect-square',
           )}
         >
@@ -354,8 +364,8 @@ export async function ExperienceCard({
           {/* Keyboard focus ring for the whole card, shown when either of
               its links takes focus. It is a stand-in element on purpose: a
               ring drawn on the text link itself makes Chrome drop the blur
-              and scrim above that link, and one on the photo link would
-              sit under the scrim. Same geometry as `.focus-ring-inset`;
+              and fade above that link, and one on the photo link would
+              sit under the fade. Same geometry as `.focus-ring-inset`;
               the transparent outline is what forced-colors mode shows. */}
           <span
             aria-hidden
