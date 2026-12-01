@@ -106,6 +106,14 @@ describe('host apply form', () => {
     );
   });
 
+  it('drops a shrink that finishes after its slot unmounted', () => {
+    // An identity switch mid-shrink removes the input (which still holds
+    // its file); the late pass must not write the slot's state back.
+    expect(source).toMatch(
+      /await shrinkDocumentImage\(picked\);[\s\S]*?if \(!input\.isConnected\) return;[\s\S]*?onFileChange\(type, input\.files/,
+    );
+  });
+
   it('drives the uploading label from the rendered slots only', () => {
     expect(source).not.toMatch(/filledDocTypes\.size/);
     expect(source).toMatch(/hasSubmittedNewFile\(filledDocTypes, identityType\)/);
