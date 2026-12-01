@@ -450,7 +450,7 @@ function CatalogSectionsFallback() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {Array.from({ length: 2 }).map((_, i) => (
-          <ExperienceCardSkeleton key={i} />
+          <ExperienceCardSkeleton key={i} wide />
         ))}
       </div>
     </section>
