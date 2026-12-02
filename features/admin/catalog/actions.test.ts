@@ -10,7 +10,20 @@ vi.mock('@/features/admin/guard', () => ({
   adminFailureMessage: () => 'forbidden',
 }));
 const settings = vi.hoisted(() => ({ enabledCategories: ['nature', 'food'] as string[] }));
-vi.mock('@/lib/platform-settings', () => ({ getPlatformSettings: async () => settings }));
+let settingsReadFails = false;
+vi.mock('@/lib/platform-settings', () => ({
+  // The forgiving read degrades a failure to every category; the strict
+  // one throws. A toggle must only ever see the strict one.
+  getPlatformSettings: async () => ({
+    enabledCategories: settingsReadFails
+      ? ['nature', 'food', 'heritage']
+      : settings.enabledCategories,
+  }),
+  getPlatformSettingsStrict: async () => {
+    if (settingsReadFails) throw new Error('read failed');
+    return settings;
+  },
+}));
 let duplicate = false;
 let updated: Array<{ id: string }> = [{ id: 'c1' }];
 const fake = vi.hoisted(() => ({ current: null as ReturnType<typeof createDbFake> | null }));
@@ -32,6 +45,7 @@ const form = (fields: Record<string, string>) => {
 beforeEach(() => {
   actor = { adminUserId: 'admin-1' };
   settings.enabledCategories = ['nature', 'food'];
+  settingsReadFails = false;
   duplicate = false;
   updated = [{ id: 'c1' }];
   fake.current = createDbFake({
@@ -98,5 +112,15 @@ describe('updateCity / setCategoryEnabled', () => {
     expect(fake.current?.upserts[0]?.set).toMatchObject({
       enabledCategories: ['nature', 'food', 'heritage'],
     });
+  });
+
+  it('refuses the toggle when the settings read fails instead of re-enabling every category', async () => {
+    settingsReadFails = true;
+    expect(await setCategoryEnabled(initial, form({ category: 'food' }))).toEqual({
+      success: false,
+      message: 'server',
+    });
+    expect(fake.current?.inserts).toEqual([]);
+    expect(fake.current?.upserts).toEqual([]);
   });
 });
