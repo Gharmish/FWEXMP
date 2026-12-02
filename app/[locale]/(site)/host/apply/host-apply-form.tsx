@@ -393,6 +393,11 @@ export function HostApplyForm({
       return;
     }
     const smaller = await shrinkDocumentImage(picked);
+    // The host may have switched identity type meanwhile: the input is
+    // then unmounted (it still holds its file), and onIdentityTypeChange
+    // has already dropped the slot's state, so writing it back would
+    // count a file nothing will post.
+    if (!input.isConnected) return;
     // The host may have picked again (or cleared the field) meanwhile;
     // that later pick runs its own pass.
     if (input.files?.[0] !== picked) return;
