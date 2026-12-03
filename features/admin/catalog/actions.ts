@@ -6,7 +6,7 @@ import { db } from '@/lib/db';
 import { cities, platformSettings } from '@/db/schema';
 import { reportError } from '@/lib/log';
 import { adminFailureMessage, adminGateRefused, requireAdminActor } from '@/features/admin/guard';
-import { getPlatformSettings } from '@/lib/platform-settings';
+import { getPlatformSettingsStrict } from '@/lib/platform-settings';
 import {
   addCitySchema,
   slugifyCityName,
@@ -159,8 +159,17 @@ export async function setCategoryEnabled(
 
   // Read-modify-write on the settings singleton. The read model already
   // coerces an absent row / empty array to the full default set, so the
-  // toggle composes with the settings form rather than fighting it.
-  const settings = await getPlatformSettings();
+  // toggle composes with the settings form rather than fighting it. The
+  // STRICT read: the forgiving one degrades a failed or slow read to the
+  // all-categories default, and writing that back would silently re-enable
+  // every category the admin had turned off.
+  let settings: Awaited<ReturnType<typeof getPlatformSettingsStrict>>;
+  try {
+    settings = await getPlatformSettingsStrict();
+  } catch (error) {
+    reportError(error, { surface: 'admin:catalog:setCategoryEnabled:read' });
+    return { success: false, message: 'server' };
+  }
   const current = new Set(settings.enabledCategories);
   if (parsed.data.enabled) current.add(parsed.data.category);
   else current.delete(parsed.data.category);
