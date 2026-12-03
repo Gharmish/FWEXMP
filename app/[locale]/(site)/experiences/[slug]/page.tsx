@@ -241,12 +241,16 @@ export default async function ExperienceDetailPage({
     supersedesReference && typeof spSupersedesToken === 'string' ? spSupersedesToken : undefined;
 
   // Owner pre-publish preview: `?preview=1` reads the row regardless of
-  // status, but only for the listing's own host (or an admin) — anyone
-  // else falls through to the same 404 a missing slug produces.
-  const previewMode = (Array.isArray(sp.preview) ? sp.preview[0] : sp.preview) === '1';
-  const exp = previewMode
+  // status, but only for the listing's own host (or an admin). Anyone else
+  // falls back to the public, live-only read: a draft still 404s exactly
+  // like a missing slug, but a host who shares the preview URL of a live
+  // listing no longer sends every guest to a 404.
+  const previewRequested = (Array.isArray(sp.preview) ? sp.preview[0] : sp.preview) === '1';
+  const ownerPreview = previewRequested
     ? await getExperienceBySlugForOwnerPreview(slug)
-    : await getExperienceBySlug(slug);
+    : undefined;
+  const previewMode = ownerPreview !== undefined;
+  const exp = ownerPreview ?? (await getExperienceBySlug(slug));
   if (!exp) notFound();
 
   // Funnel signal (view side of view->request conversion). Not fired for
