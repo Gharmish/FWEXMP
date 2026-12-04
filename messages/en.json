@@ -3700,6 +3700,7 @@
     "declinedSubject": "Your booking request was declined",
     "declinedIntro": "The host couldn't take this booking. You haven't been charged anything.",
     "declinedClosing": "We'd love to help you find another experience that fits your dates.",
+    "declinedCta": "Browse experiences",
     "expiredSubject": "Your booking request expired",
     "expiredIntro": "The host didn't respond within the approval window, so your request expired. You haven't been charged anything.",
     "expiredClosing": "You're welcome to send a new request for another date.",
