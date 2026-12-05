@@ -76,7 +76,7 @@ export async function setDayAvailability(formData: FormData): Promise<void> {
     // resolving the host).
     const owned = await db.query.experiences.findFirst({
       where: (e) => eq(e.id, experienceId),
-      columns: { id: true, hostId: true },
+      columns: { id: true, hostId: true, status: true },
     });
     if (!owned) return;
 
@@ -87,6 +87,10 @@ export async function setDayAvailability(formData: FormData): Promise<void> {
     if (adminGateRefused(await requireAdminActor())) {
       const hostId = await getCurrentHostIdForWrite();
       if (!hostId || hostId !== owned.hostId) return; // not owner, not admin
+      // An archived listing is read-only for its host, the same bar as
+      // updateHostExperience, the photo actions and duplicate; only an
+      // admin may still touch its calendar.
+      if (owned.status === 'archived') return;
     }
 
     // One transaction, experience row locked FOR UPDATE (2026-07-28

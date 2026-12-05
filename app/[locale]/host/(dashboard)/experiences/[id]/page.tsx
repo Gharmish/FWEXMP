@@ -513,7 +513,7 @@ export default async function EditExperiencePage({
             experienceId={experience.id}
             locale={loc}
             basePath={`/host/experiences/${experience.id}`}
-            canEdit
+            canEdit={experience.status !== 'archived'}
             ym={ym}
             notice={calendarNotice}
           />
