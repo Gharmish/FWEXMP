@@ -61,15 +61,37 @@ interface ReminderData {
 }
 
 /**
+ * The cron's windows (features/maintenance/passes/comms.ts), in hours before
+ * the start: the "get ready" reminder in (3, 24], the "see you soon" one in
+ * (0, 3] (inside 3h the cron sends only the departure reminder).
+ */
+const PREPARE_REMINDER_WINDOW = { afterHours: 3, withinHours: 24 } as const;
+const DEPARTURE_REMINDER_WINDOW = { afterHours: 0, withinHours: 3 } as const;
+
+/**
  * Shared gather for both reminders: resolves the booking, its
  * experience, and the locale-specific meeting point / map link / bring
  * list. Returns null when the send should be skipped (no email and no
  * phone on file — nothing is addressable).
  */
-async function reminderData(reference: string, locale: Locale): Promise<ReminderData | null> {
+async function reminderData(
+  reference: string,
+  locale: Locale,
+  window: { afterHours: number; withinHours: number },
+): Promise<ReminderData | null> {
   const booking = await getBookingByReference(reference);
   if (!booking) return null;
   if (!booking.guestEmail && !booking.guestPhone) return null;
+  // Only while the reminder is still DUE, mirroring the cron's window. The
+  // failed-delivery retry pass re-calls these senders with just the
+  // reference, up to 48h later: without this a retry lands after the start
+  // ("see you soon" for an experience already under way), a "get ready"
+  // after the departure reminder went out, or — after a reschedule to a
+  // later date — under the new date's dedupe key, weeks early, which then
+  // swallows the real reminder.
+  const msUntilStart = startInstant(booking.date, booking.startTime).getTime() - Date.now();
+  if (msUntilStart <= window.afterHours * 3_600_000) return null;
+  if (msUntilStart > window.withinHours * 3_600_000) return null;
   // Re-read guards against the gap between the cron's SELECT and this send:
   // only remind a booking that is still confirmed. A booking cancelled,
   // rescheduled to a new reference, or otherwise moved out of `confirmed`
@@ -126,7 +148,7 @@ export async function sendBookingPrepareReminderEmail(
 ): Promise<void> {
   if (!notificationsConfigured()) return;
 
-  const data = await reminderData(reference, locale);
+  const data = await reminderData(reference, locale, PREPARE_REMINDER_WINDOW);
   if (!data) return;
   const { booking, guestEmail, guestPhone, title, placeName, startsAt, mapUrl, bringList } = data;
 
@@ -256,7 +278,7 @@ export async function sendBookingDepartureReminderEmail(
 ): Promise<void> {
   if (!notificationsConfigured()) return;
 
-  const data = await reminderData(reference, locale);
+  const data = await reminderData(reference, locale, DEPARTURE_REMINDER_WINDOW);
   if (!data) return;
   const { booking, guestEmail, guestPhone, title, placeName, startsAt, mapUrl, mapsQuery } = data;
 

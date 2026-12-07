@@ -88,6 +88,12 @@ import * as senders from './booking-email';
 const PAID_AT = '2026-09-10T08:00:00.000Z';
 const FUTURE = new Date(Date.now() + 6 * 3_600_000).toISOString();
 
+/** A Riyadh (UTC+3) `date`/`startTime` pair `hours` from now. */
+function slotIn(hours: number): { date: string; startTime: string } {
+  const local = new Date(Date.now() + hours * 3_600_000 + 3 * 3_600_000).toISOString();
+  return { date: local.slice(0, 10), startTime: local.slice(11, 16) };
+}
+
 function base(over: BookingRow = {}): BookingRow {
   return {
     id: 'b1',
@@ -199,7 +205,7 @@ const GUEST_CASES: Case[] = [
   {
     name: 'sendBookingPrepareReminderEmail',
     run: () => senders.sendBookingPrepareReminderEmail('ref-1', 'en'),
-    ok: {},
+    ok: slotIn(6),
     blocked: { paymentStatus: 'unpaid', paymentDeadline: FUTURE },
     kind: 'guest',
     also: 'host',
@@ -207,7 +213,7 @@ const GUEST_CASES: Case[] = [
   {
     name: 'sendBookingDepartureReminderEmail',
     run: () => senders.sendBookingDepartureReminderEmail('ref-1', 'en'),
-    ok: {},
+    ok: slotIn(2),
     blocked: { status: 'cancelled' },
     kind: 'guest',
   },
@@ -408,7 +414,7 @@ describe('sendBookingCompletedEmails', () => {
 describe('reminders honour the payment gate (GAPA-02)', () => {
   it('with payments off, a hold-less confirmed booking is still reminded', async () => {
     env.hyperpay = false;
-    booking = base({ paymentStatus: 'unpaid', paidAt: null, paymentDeadline: null });
+    booking = base({ paymentStatus: 'unpaid', paidAt: null, paymentDeadline: null, ...slotIn(6) });
     await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
     expect(
       sent()
@@ -418,7 +424,39 @@ describe('reminders honour the payment gate (GAPA-02)', () => {
   });
 
   it('with payments on, an unpaid confirmed booking is never reminded', async () => {
-    booking = base({ paymentStatus: 'unpaid', paidAt: null, paymentDeadline: null });
+    booking = base({ paymentStatus: 'unpaid', paidAt: null, paymentDeadline: null, ...slotIn(6) });
+    await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
+    expect(sent()).toHaveLength(0);
+  });
+});
+
+describe('reminders only go out while due (failed-delivery retries)', () => {
+  // Pass 3b re-calls these senders with just the reference, up to 48h after
+  // the failed send: the sender itself must refuse a reminder that is no
+  // longer due, as the cron's own window does.
+  it('never reminds a booking that has already started', async () => {
+    booking = base(slotIn(-0.5));
+    await senders.sendBookingDepartureReminderEmail('ref-1', 'en');
+    await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('never sends the 24h reminder for a date more than 24h away (rescheduled later)', async () => {
+    booking = base(slotIn(72));
+    await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('sends the 24h reminder but not the 3h one six hours out', async () => {
+    booking = base(slotIn(6));
+    await senders.sendBookingDepartureReminderEmail('ref-1', 'en');
+    expect(sent()).toHaveLength(0);
+    await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
+    expect(sent().map((c) => c.type)).toContain('booking_reminder_24h');
+  });
+
+  it('never sends the 24h reminder inside the 3h window', async () => {
+    booking = base(slotIn(2));
     await senders.sendBookingPrepareReminderEmail('ref-1', 'en');
     expect(sent()).toHaveLength(0);
   });
