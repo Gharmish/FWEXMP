@@ -28,7 +28,7 @@ import {
   type ReadinessKey,
 } from '@/features/listings/lib/readiness';
 import { getCurrentHostIdForWrite } from '@/features/host-experiences/queries';
-import { getPlatformSettings } from '@/lib/platform-settings';
+import { getPlatformSettingsStrict } from '@/lib/platform-settings';
 import { getSupabaseUserStorage } from '@/lib/supabase/server';
 import { PHOTO_BUCKET } from '@/features/listings/lib/photo';
 import { scheduleChangeBlocked } from '@/features/listings/lib/schedule-guard';
@@ -337,8 +337,17 @@ export async function createDraftExperience(
     };
   }
   const input = parsed.data;
-  // New host listings inherit the platform default commission (admin-set).
-  const { defaultCommissionBps } = await getPlatformSettings();
+  // New host listings inherit the platform default commission (admin-set),
+  // stamped on the row and copied into every booking. The STRICT read: the
+  // forgiving one degrades a failed or slow read to the code default, which
+  // would be written here for the listing's whole life.
+  let defaultCommissionBps: number;
+  try {
+    ({ defaultCommissionBps } = await getPlatformSettingsStrict());
+  } catch (error) {
+    reportError(error, { surface: 'host-experiences:create:settings' });
+    return { success: false, message: 'server', values: collectValues(formData) };
+  }
 
   let newId: string | undefined;
   for (let attempt = 0; attempt < SLUG_INSERT_MAX_RETRIES; attempt++) {

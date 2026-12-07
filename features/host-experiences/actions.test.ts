@@ -13,7 +13,14 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/cache-tags', () => ({ revalidateExperienceCaches: vi.fn() }));
 vi.mock('@/lib/log', () => ({ reportError: vi.fn() }));
-vi.mock('@/lib/platform-settings', () => ({ getPlatformSettings: async () => ({}) }));
+const settings = vi.hoisted(() => ({ fail: false }));
+vi.mock('@/lib/platform-settings', () => ({
+  getPlatformSettings: async () => ({}),
+  getPlatformSettingsStrict: async () => {
+    if (settings.fail) throw new Error('settings read timed out');
+    return { defaultCommissionBps: 2000 };
+  },
+}));
 vi.mock('@/lib/supabase/server', () => ({ getSupabaseUserStorage: async () => null }));
 vi.mock('@/lib/i18n', () => ({
   redirect: (args: { href: string }) => {
@@ -52,6 +59,7 @@ function form(experienceId: string): FormData {
 const initial = { success: false as const };
 
 beforeEach(() => {
+  settings.fail = false;
   env.DATABASE_URL = 'postgres://test';
   session.hostId = 'host-A';
   fake.current = createDbFake({
@@ -160,6 +168,37 @@ describe('updateHostExperience refusals echo the typed values', () => {
       message: 'forbidden',
       values: { titleEn: 'Typed title' },
     });
+  });
+});
+
+/**
+ * A new listing stamps the admin's default commission on the row, and
+ * every booking copies it. A failed or slow settings read must refuse the
+ * create, not stamp the code default for the listing's whole life.
+ */
+describe('createDraftExperience commission stamp', () => {
+  function titled(): FormData {
+    const fd = new FormData();
+    fd.set('titleEn', 'Typed title');
+    fd.set('category', 'adventure');
+    fd.set('locale', 'en');
+    return fd;
+  }
+
+  it('refuses with server and writes nothing when the settings read fails', async () => {
+    settings.fail = true;
+    expect(await createDraftExperience(initial, titled())).toMatchObject({
+      success: false,
+      message: 'server',
+      values: { titleEn: 'Typed title' },
+    });
+    expect(fake.current?.inserts).toHaveLength(0);
+  });
+
+  it('stamps the admin-set default commission on the new row', async () => {
+    fake.current = createDbFake({ insert: () => [{ id: OWN }] });
+    await expect(createDraftExperience(initial, titled())).rejects.toThrow(/REDIRECT/);
+    expect(fake.current?.inserts[0]).toMatchObject({ commissionBps: 2000 });
   });
 });
 
