@@ -206,7 +206,7 @@ const GUEST_CASES: Case[] = [
     name: 'sendBookingPrepareReminderEmail',
     run: () => senders.sendBookingPrepareReminderEmail('ref-1', 'en'),
     ok: slotIn(6),
-    blocked: { paymentStatus: 'unpaid', paymentDeadline: FUTURE },
+    blocked: { paymentStatus: 'unpaid', paymentDeadline: FUTURE, ...slotIn(6) },
     kind: 'guest',
     also: 'host',
   },
@@ -214,7 +214,7 @@ const GUEST_CASES: Case[] = [
     name: 'sendBookingDepartureReminderEmail',
     run: () => senders.sendBookingDepartureReminderEmail('ref-1', 'en'),
     ok: slotIn(2),
-    blocked: { status: 'cancelled' },
+    blocked: { status: 'cancelled', ...slotIn(2) },
     kind: 'guest',
   },
   {
