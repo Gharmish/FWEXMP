@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { Price } from '@/components/ui/price';
 import { BookingCalendar } from './booking-calendar';
+import { closedDatesAfterRejection } from './rejected-date';
 import type { BookableOption, ClosedDateOption } from '@/features/bookings/types';
 import { readStoredUtm } from '@/features/analytics/utm-capture';
 
@@ -483,11 +484,22 @@ export function BookingRequestForm({
     // then comes back in the closedDates prop itself.
     if (rejectedDate) router.refresh();
   }, [state, rejectedDate, router]);
-  const closedDatesEffective = useMemo(() => {
-    if (!rejectedDate || closedDates.some((d) => d.value === rejectedDate)) return closedDates;
-    const reason = rejectionCode === 'date_full' ? ('full' as const) : ('cutoff' as const);
-    return [...closedDates, { value: rejectedDate, reason }];
-  }, [closedDates, rejectedDate, rejectionCode]);
+  const rejectedParty = Number(state.values?.partySize);
+  const closedDatesEffective = useMemo(
+    () =>
+      closedDatesAfterRejection(
+        closedDates,
+        availableDates,
+        rejectedDate
+          ? {
+              date: rejectedDate,
+              code: rejectionCode === 'date_full' ? 'date_full' : 'date_cutoff',
+              partySize: Number.isInteger(rejectedParty) ? rejectedParty : undefined,
+            }
+          : null,
+      ),
+    [closedDates, availableDates, rejectedDate, rejectionCode, rejectedParty],
+  );
   // The phone field is its own component (PhoneInput): a dialling-code
   // selector + national-number input that posts one canonical E.164 value
   // via a hidden `phone` input. It re-hydrates from `values.phone` (the
