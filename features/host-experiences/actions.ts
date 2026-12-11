@@ -22,6 +22,7 @@ import {
   type HostExperienceDraftInput,
 } from '@/features/listings/schemas';
 import { experienceSlugFromTitle } from '@/features/listings/lib/slug';
+import { copyTitle } from '@/features/host-experiences/lib/copy-title';
 import {
   listingReadiness,
   publishBlockers,
@@ -823,10 +824,10 @@ export async function duplicateHostExperience(
     // Suffix whichever titles are real so two near-identical drafts are
     // tellable apart in either language; an unset side stays unset.
     const copyTitleEn =
-      source.titleEn.trim() === UNSET_TEXT ? UNSET_TEXT : `${source.titleEn} (copy)`.slice(0, 120);
+      source.titleEn.trim() === UNSET_TEXT ? UNSET_TEXT : copyTitle(source.titleEn, ' (copy)', 120);
     const copyTitleAr = source.titleAr.startsWith('TODO(ar')
       ? source.titleAr
-      : `${source.titleAr} (نسخة)`.slice(0, 160);
+      : copyTitle(source.titleAr, ' (نسخة)', 160);
 
     for (let attempt = 0; attempt < SLUG_INSERT_MAX_RETRIES; attempt++) {
       const slug = experienceSlugFromTitle(copyTitleEn);
