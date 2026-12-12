@@ -7,6 +7,7 @@ import { getCancellationTiers } from '@/features/bookings/lib/cancellation-polic
 import { GRACE_MIN_LEAD_HOURS, POST_BOOKING_GRACE_HOURS } from '@/features/bookings/lib/policy';
 import { tierDescriptions } from '@/features/bookings/lib/policy-copy';
 import { KNOWLEDGE_FAQ_KEYS, knowledgeFaqValues } from './knowledge-faq';
+import { HOSTING_KNOWLEDGE_KEYS, hostingFacts, hostingKnowledgeValues } from './knowledge-hosting';
 
 /**
  * The agent's knowledge base, rendered from the SAME strings the public
@@ -41,6 +42,15 @@ export async function buildKnowledge(): Promise<string> {
       (key) => `Q: ${t(`items.${key}.q`, values)}\nA: ${t(`items.${key}.a`, values)}`,
     );
     sections.push(`## FAQ (${locale === 'en' ? 'English' : 'Arabic'})\n\n${lines.join('\n\n')}`);
+    // What the public /hosting page tells a would-be host, verbatim, so
+    // the recruiter side of the agent never contradicts it.
+    const tHosting = await getTranslations({ locale, namespace: 'hosting' });
+    const hostingValues = hostingKnowledgeValues(settings.defaultCommissionBps);
+    sections.push(
+      `## Hosting on Gharmish (${locale === 'en' ? 'English' : 'Arabic'})\n\n${HOSTING_KNOWLEDGE_KEYS.map(
+        (key) => `- ${tHosting(key, hostingValues)}`,
+      ).join('\n')}`,
+    );
   }
   const facts = [
     '## Platform facts',
@@ -55,6 +65,9 @@ export async function buildKnowledge(): Promise<string> {
     '- Emergency numbers in Saudi Arabia: 911 (unified), 997 (ambulance), 998 (civil defence).',
   ];
   sections.push(facts.join('\n'));
+  sections.push(
+    hostingFacts({ commissionBps: settings.defaultCommissionBps, siteUrl: SITE_URL }).join('\n'),
+  );
   const text = sections.join('\n\n');
   cached = { at: Date.now(), text };
   return text;

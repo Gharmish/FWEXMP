@@ -1,0 +1,1 @@
+ALTER TABLE "host_leads" ADD COLUMN "application_started_at" timestamp with time zone;

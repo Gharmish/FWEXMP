@@ -15,6 +15,8 @@ import {
   type RecordedInbound,
 } from '@/features/conversations/inbound';
 import { openTicket } from '@/features/support/tickets';
+import { getLeadForConversation } from '@/features/host-leads/lead';
+import type { HostLeadSummary } from '@/features/host-leads/types';
 import { buildKnowledge } from './knowledge';
 import { readIdentityState } from './identity';
 import { AGENT_RULES } from './prompt';
@@ -148,6 +150,32 @@ export interface AgentRunOutput {
 }
 
 /**
+ * One line of context about the lead already saved on this thread, so
+ * the agent does not ask again for what the person has told it. The
+ * values were typed by the sender: they are quoted as data.
+ */
+export function describeLead(lead: HostLeadSummary | null): string {
+  if (!lead) return 'no lead saved on this conversation';
+  const known = [
+    lead.name ? `name ${JSON.stringify(lead.name)}` : null,
+    lead.city ? `where ${JSON.stringify(lead.city)}` : null,
+    lead.activity ? `would host ${JSON.stringify(lead.activity)}` : null,
+    lead.identityType ? (lead.identityType === 'cr' ? 'a company' : 'an individual') : null,
+  ].filter(Boolean);
+  return `lead saved, stage ${lead.stage}${known.length ? ` — ${known.join('; ')}` : ''}`;
+}
+
+/** A lead lookup must never cost the sender their answer: fail to "none". */
+async function loadLead(conversationId: string): Promise<HostLeadSummary | null> {
+  try {
+    return await getLeadForConversation(conversationId);
+  } catch (error) {
+    reportError(error, { surface: 'support-agent:lead', conversationId });
+    return null;
+  }
+}
+
+/**
  * The model loop, separated from persistence so it can be unit-tested
  * with a fake client. Returns the final text (possibly empty) and what
  * happened along the way; throws on API errors.
@@ -170,6 +198,7 @@ export async function runAgentLoop(
           : 'NO, and it cannot be checked (no email on the booking) — a change to a booking needs a person; open_ticket'
     }`,
     `- Gharmish host: ${input.ctx.hostId ? 'YES — this number belongs to a host; host tools are available and they may be writing about their own experiences' : 'no'}`,
+    `- Prospective host: ${describeLead(input.ctx.lead ?? null)}`,
     `- Current time (Riyadh): ${input.ctx.now.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour12: false })}`,
   ].join('\n');
 
@@ -351,7 +380,16 @@ export function toolResultOk(result: string): boolean {
   }
 }
 
-const REDACTED_TOOL_FIELDS = new Set(['iban', 'beneficiary_name']);
+const REDACTED_TOOL_FIELDS = new Set([
+  'iban',
+  'beneficiary_name',
+  // Host application over WhatsApp (2026-12): the ID number is stored
+  // encrypted on the application, so it must not sit in this log either.
+  'identity_number',
+  'date_of_birth',
+]);
+/** Kept as their last four characters, so a log line can still be matched to a record. */
+const TAIL_ONLY_TOOL_FIELDS = new Set(['iban', 'identity_number']);
 
 /**
  * The tool-call log lives in conversation_messages for 12 months. Bank
@@ -364,7 +402,9 @@ export function redactToolInput(input: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (REDACTED_TOOL_FIELDS.has(key) && typeof value === 'string') {
-      out[key] = key === 'iban' ? `…${value.replace(/\s+/g, '').slice(-4)}` : '[redacted]';
+      out[key] = TAIL_ONLY_TOOL_FIELDS.has(key)
+        ? `…${value.replace(/\s+/g, '').slice(-4)}`
+        : '[redacted]';
     } else {
       out[key] = value;
     }
@@ -485,6 +525,9 @@ export async function runAgentTurn(
       // passed mid-conversation, and a conversation can be re-identified to
       // a different guest between messages.
       const identity = await readIdentityState(conversationId, guestId);
+      // Read per pass as well: a lead saved by the previous pass is
+      // context for the next one.
+      const lead = await loadLead(conversationId);
       const output = await runAgentLoop({
         history,
         guestName: recorded.guestName,
@@ -500,6 +543,7 @@ export async function runAgentTurn(
           identityVerified: identity.verified,
           identityVerifiedAt: identity.verifiedAt ?? null,
           guestHasEmail: identity.hasEmail,
+          lead,
         },
       });
 

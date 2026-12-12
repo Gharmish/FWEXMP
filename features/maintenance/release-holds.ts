@@ -25,6 +25,7 @@ import {
   sendGuestReminders,
 } from '@/features/maintenance/passes/comms';
 import { sweepSupportLine } from '@/features/maintenance/passes/support';
+import { sweepHostLeads } from '@/features/maintenance/passes/host-leads';
 import {
   autoCompleteBookings,
   sendPostTripMarketing,
@@ -59,6 +60,10 @@ export interface ReleaseHoldsSummary {
   slaBreaches: number;
   conversationsPurged: number;
   dailyReportSent: boolean;
+  leadsSynced: number;
+  leadsFollowedUp: number;
+  leadsExpired: number;
+  leadMediaCleared: number;
   completed: number;
   marketed: number;
   expiredCreditSar: number;
@@ -102,6 +107,7 @@ export async function runReleaseHolds(): Promise<ReleaseHoldsSummary> {
   const staleQueuedRequeued = await expireStaleQueued(run);
   const ibansMasked = await maskIbansAtRest(run);
   const support = await sweepSupportLine(run);
+  const hostLeadUpkeep = await sweepHostLeads(run);
 
   const todayRiyadh = todayInRiyadh();
   const completed = await autoCompleteBookings(run, todayRiyadh);
@@ -156,6 +162,7 @@ export async function runReleaseHolds(): Promise<ReleaseHoldsSummary> {
     staleQueuedRequeued,
     ibansMasked,
     ...support,
+    ...hostLeadUpkeep,
     completed: completed.length,
     marketed,
     expiredCreditSar,

@@ -18,6 +18,7 @@ import {
   TriangleAlert,
   UserPlus,
   UserRound,
+  UserSearch,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -66,6 +67,7 @@ const GROUPS: readonly NavGroup[] = [
     items: [
       { href: '/admin/bookings', Icon: CalendarCheck, sectionKey: 'bookings' },
       { href: '/admin/host-applications', Icon: UserPlus, sectionKey: 'hostApplications' },
+      { href: '/admin/host-leads', Icon: UserSearch, sectionKey: 'hostLeads' },
       {
         href: '/admin/experience-moderation',
         Icon: ClipboardCheck,

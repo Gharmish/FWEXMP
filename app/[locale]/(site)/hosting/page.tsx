@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown, MessageCircle } from 'lucide-react';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { Link, routing, ogAlternateLocaleFor, ogLocaleFor } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -10,6 +10,9 @@ import { getPlatformSettings } from '@/lib/platform-settings';
 import { SITE_URL } from '@/lib/site';
 import { trackPageView, utmFromSearchParams } from '@/features/analytics/capture';
 import { HOSTING_FAQ_KEYS, hostingFaqValues } from '@/features/hosting/faq';
+import { hostingCommissionValues } from '@/features/hosting/commission';
+import { supportWhatsappE164 } from '@/lib/env';
+import { whatsappLink } from '@/lib/whatsapp';
 
 /**
  * Public, indexable host-recruitment landing page. Unlike `/host/apply`
@@ -83,6 +86,13 @@ export default async function HostingPage({
   // the catalogs by features/hosting/faq.test.ts.
   const faqValues = hostingFaqValues(settings);
 
+  // A would-be host can ask first instead of filing the form cold: the
+  // link opens the support line, where the agent's recruiter side picks
+  // the conversation up. Null (and the button falls back to "Browse
+  // experiences") when no support number is configured.
+  const supportNumber = supportWhatsappE164();
+  const whatsappHref = supportNumber ? whatsappLink(supportNumber, t('whatsappPrefill')) : null;
+
   const eyebrowClassName = cn('text-sarat-black-600 text-eyebrow');
   const darkEyebrowClassName = cn('text-saffron-gold-800 text-eyebrow');
 
@@ -127,12 +137,24 @@ export default async function HostingPage({
               >
                 {t('hero.primaryCta')}
               </Link>
-              <Link
-                href="/experiences"
-                className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }))}
-              >
-                {t('hero.secondaryCta')}
-              </Link>
+              {whatsappHref ? (
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'gap-2')}
+                >
+                  <MessageCircle className="size-5 shrink-0" aria-hidden />
+                  {t('hero.whatsappCta')}
+                </a>
+              ) : (
+                <Link
+                  href="/experiences"
+                  className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }))}
+                >
+                  {t('hero.secondaryCta')}
+                </Link>
+              )}
             </div>
           </FadeIn>
         </section>
@@ -233,7 +255,9 @@ export default async function HostingPage({
           <div className="border-sarat-black/12 flex flex-col gap-6 border-t pt-12">
             <h2 className="text-h2-responsive">{t('payout.heading')}</h2>
             <div className="text-sarat-black-600 flex flex-col gap-3 text-base leading-relaxed">
-              <p>{t('payout.revenueShare')}</p>
+              <p>
+                {t('payout.revenueShare', hostingCommissionValues(settings.defaultCommissionBps))}
+              </p>
               <p>{t('payout.payouts')}</p>
               <p>{t('payout.liability')}</p>
             </div>
@@ -276,6 +300,17 @@ export default async function HostingPage({
               {t('cta.button')}
               <ArrowRight className="size-5 shrink-0 rtl:rotate-180" aria-hidden />
             </Link>
+            {whatsappHref && (
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-white/70 underline-offset-4 transition-opacity duration-200 hover:underline hover:opacity-80"
+              >
+                <MessageCircle className="size-4 shrink-0" aria-hidden />
+                {t('cta.whatsappLink')}
+              </a>
+            )}
           </FadeIn>
         </section>
       </div>

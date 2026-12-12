@@ -550,4 +550,65 @@ Our team is with you every step, from photos to your first guest 🤍`,
       },
     },
   },
+  {
+    id: 'host_application_declined',
+    audience: 'host',
+    event: 'APPLICATION_DECLINED',
+    category: 'UTILITY',
+    description:
+      "Host application not approved as submitted; the reviewer's notes are on the application page and the applicant may apply again. (2026-12: applicants who applied in the chat are told the decision arrives on WhatsApp.)",
+    variables: [
+      {
+        name: 'firstName',
+        kind: 'text',
+        required: true,
+        sample: { ar: 'عبدالعزيز', en: 'Abdulaziz' },
+      },
+      {
+        name: 'applyPath',
+        kind: 'url-suffix',
+        required: true,
+        sample: { ar: 'ar/host/apply', en: 'en/host/apply' },
+      },
+    ],
+    locales: {
+      ar: {
+        body: `تحديث بخصوص طلب الاستضافة في غارميش يا {firstName}
+
+لم نتمكن من اعتماد الطلب بصيغته الحالية. ملاحظات الفريق توضّح ما يحتاج إلى تعديل، ويسعدنا أن تتقدّم من جديد متى ما كنت جاهزًا.
+
+نحن هنا إن احتجت أي مساعدة.`,
+        buttons: [{ type: 'URL', title: 'عرض الملاحظات', urlVariable: 'applyPath' }],
+      },
+      en: {
+        body: `An update on your Gharmish host application, {firstName}
+
+We could not approve it as submitted. The team's notes explain what to change, and you are welcome to apply again whenever you are ready.
+
+We are here if you need a hand.`,
+        buttons: [{ type: 'URL', title: 'View notes', urlVariable: 'applyPath' }],
+      },
+    },
+  },
+  {
+    id: 'host_lead_followup',
+    audience: 'host',
+    event: 'HOST_LEAD_FOLLOW_UP',
+    category: 'UTILITY',
+    description:
+      'Someone who asked about hosting, or started an application in the chat, went quiet. Sent at most twice per person (about day 2 and day 6), never to an existing host, and never after a person on the team has taken the thread. No variables on purpose: nothing personal leaves in a template.',
+    variables: [],
+    locales: {
+      ar: {
+        body: `نتابع معك محادثتك مع غارميش عن استضافة تجربة.
+
+متى ما أحببت أن تكمل، رُدّ على هذه الرسالة ونكمل من حيث توقفنا. خذ وقتك، وإن غيّرت رأيك فلا حاجة لأي إجراء.`,
+      },
+      en: {
+        body: `Following up on your chat with Gharmish about hosting an experience.
+
+Whenever you would like to continue, reply here and we will pick up where you left off. There is no rush, and if you have changed your mind you do not need to do anything.`,
+      },
+    },
+  },
 ];
