@@ -2200,6 +2200,12 @@ export const hostLeads = pgTable(
     notes: text(),
     /** Supabase auth user created (or found) for this number when the application starts. */
     authUserId: uuid(),
+    /**
+     * When the application was (last) opened in the chat. Attachments
+     * sent from then on are identity documents, so the clean-up sweep
+     * may delete the messaging provider's copies; earlier ones are not.
+     */
+    applicationStartedAt: timestamp({ withTimezone: true }),
     draft: jsonb().$type<HostLeadDraft>().notNull().default({}),
     /** Encrypted like `host_applications.identity_number` (lib/pii-crypto.ts). */
     identityNumber: text(),

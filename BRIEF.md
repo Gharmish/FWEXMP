@@ -554,6 +554,13 @@ End user. Has:
   copy is deleted and the link cleared once stored; ID number and IBAN
   are encrypted on the draft and masked in the stored thread; filing
   needs the applicant's reply to the consent statement actually sent.
+  **After the chat goes quiet**: at most two follow-up templates (about
+  day 2 and day 6 of silence, daytime Riyadh only, never once a person
+  has taken the thread), then nothing; a lead silent for 30 days is
+  closed and whatever it sent for an unfiled application is deleted.
+  The pipeline stage follows the application's status. A decline is now
+  sent on WhatsApp as well as email. Approved hosts can ask the agent
+  what is left to do (`host_onboarding_status`).
 - **Host self-service**: hosts manage their own booking requests
   (accept / decline / complete / cancel at `/host/bookings`) and see
   earnings + payout history at `/host/earnings` (IBAN self-managed).

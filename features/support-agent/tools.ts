@@ -31,6 +31,7 @@ import { saveHostLead } from '@/features/host-leads/lead';
 import { saveHostLeadSchema } from '@/features/host-leads/schemas';
 import type { HostLeadSummary } from '@/features/host-leads/types';
 import { attemptIdentityChallenge } from './identity';
+import { hostOnboardingStatus } from './host-onboarding';
 import { confirmationPresent } from './confirmation';
 import {
   APPLICATION_TOOL_NAMES,
@@ -106,7 +107,11 @@ const TICKET_CATEGORIES: TicketCategory[] = [
 ];
 const TICKET_PRIORITIES: TicketPriority[] = ['urgent', 'high', 'normal'];
 
-const HOST_TOOL_NAMES = new Set(['list_host_bookings', 'decide_booking_request']);
+const HOST_TOOL_NAMES = new Set([
+  'list_host_bookings',
+  'decide_booking_request',
+  'host_onboarding_status',
+]);
 
 /**
  * Recruiter tools — for someone who might become a host. Never offered
@@ -273,6 +278,12 @@ export const TOOLS: Anthropic.Tool[] = [
     name: 'list_host_bookings',
     description:
       'HOSTS ONLY (available when the sender is a Gharmish host): their pending booking requests and upcoming confirmed bookings for the next 14 days, with guest first name, party size, date/time, and for requests the decision deadline.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'host_onboarding_status',
+    description:
+      'HOSTS ONLY: what this host still has to do before guests can book them — profile photo, listings by state (draft, changes requested, in review, live), whether any live listing has bookable days — with the dashboard links for each step. Use it when a host asks what to do next, why they have no bookings, or right after they were approved. It reads only; listings, photos and dates are changed by the host in their dashboard.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -853,6 +864,35 @@ export async function runTool(
           };
         }
         return { result: JSON.stringify(outcome) };
+      }
+      case 'host_onboarding_status': {
+        if (!ctx.hostId) return { result: JSON.stringify({ error: 'not_a_host' }) };
+        const [host] = await db
+          .select({ photoUrl: hosts.photoUrl, verificationStatus: hosts.verificationStatus })
+          .from(hosts)
+          .where(eq(hosts.id, ctx.hostId))
+          .limit(1);
+        if (!host) return { result: JSON.stringify({ error: 'not_a_host' }) };
+        const listings = await db
+          .select({
+            status: experiences.status,
+            availabilityWeekdays: experiences.availabilityWeekdays,
+          })
+          .from(experiences)
+          .where(eq(experiences.hostId, ctx.hostId));
+        return {
+          result: JSON.stringify({
+            ...hostOnboardingStatus(
+              {
+                verified: host.verificationStatus === 'verified',
+                hasPhoto: Boolean(host.photoUrl),
+                listings,
+              },
+              ctx.locale,
+            ),
+            note: 'next_steps is in order of usefulness. Give the host the one or two that matter most with their link, in plain words; do not recite the whole list. You cannot make any of these changes for them. A listing in review is with the team: never say when it will be approved.',
+          }),
+        };
       }
       case 'save_host_lead': {
         if (ctx.hostId) {

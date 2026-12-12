@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * `collectDailyStats` runs eight queries; seven compare timestamps through
- * drizzle column comparators (encoded to ISO strings) and the median
- * latency query is a raw sql`` fragment. A JavaScript Date interpolated
+ * `collectDailyStats` runs nine queries; seven compare timestamps through
+ * drizzle column comparators (encoded to ISO strings), and the host-lead
+ * counts and the median latency query are raw sql`` fragments. A JavaScript Date interpolated
  * into that fragment reaches postgres-js unencoded and throws
  * ERR_INVALID_ARG_TYPE — the whole Promise.all rejects and the daily
  * support report is silently never sent (latent behind the missing
@@ -54,7 +54,7 @@ describe('collectDailyStats hands postgres-js driver-safe params', () => {
   it('every query, including the raw median-latency fragment', async () => {
     const stats = await collectDailyStats(new Date('2026-09-13T03:00:00.000Z'));
 
-    expect(state.executed).toHaveLength(8);
+    expect(state.executed).toHaveLength(9);
     for (const q of state.executed) {
       for (const param of q.params) {
         expect(
@@ -67,8 +67,11 @@ describe('collectDailyStats hands postgres-js driver-safe params', () => {
     expect(median).toBeDefined();
     expect(median?.params).toEqual(['2026-09-12T03:00:00.000Z']);
     expect(median?.sql).toContain('::timestamptz');
+    const leads = state.executed.find((q) => q.sql.includes('"host_leads"'));
+    expect(leads?.params).toEqual(['2026-09-12T03:00:00.000Z', '2026-09-12T03:00:00.000Z']);
     // Empty result sets degrade to zeros / null, never throw.
     expect(stats.inbound).toBe(0);
+    expect(stats.leadsNew).toBe(0);
     expect(stats.medianAgentSeconds).toBeNull();
   });
 });

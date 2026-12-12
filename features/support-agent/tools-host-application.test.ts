@@ -57,12 +57,14 @@ const startApplication = vi.fn();
 const saveApplicationDetails = vi.fn();
 const setLeadDocument = vi.fn(async () => null);
 const markLeadSubmitted = vi.fn();
+const prefillFromApplication = vi.fn(async () => true);
 vi.mock('@/features/host-leads/application', () => ({
   getLeadApplication: (...a: unknown[]) => getLeadApplication(...a),
   startApplication: (...a: unknown[]) => startApplication(...a),
   saveApplicationDetails: (...a: unknown[]) => saveApplicationDetails(...a),
   setLeadDocument: (...a: unknown[]) => setLeadDocument(...(a as [])),
   markLeadSubmitted: (...a: unknown[]) => markLeadSubmitted(...a),
+  prefillFromApplication: (...a: unknown[]) => prefillFromApplication(...(a as [])),
 }));
 
 const intakeDocument = vi.fn();
@@ -192,6 +194,7 @@ beforeEach(() => {
     mock.mockReset();
   }
   persistApplication.mockClear();
+  prefillFromApplication.mockClear();
   setLeadDocument.mockClear();
   loadExistingApplication.mockResolvedValue(undefined);
 });
@@ -210,6 +213,11 @@ describe('which application tools a sender is offered', () => {
     const offered = names({ ...base, lead: leadAt('applying') });
     for (const tool of APPLICATION_TOOLS) expect(offered).toContain(tool);
     expect(offered).not.toContain('start_host_application');
+  });
+
+  it('offers the onboarding status tool to hosts only', () => {
+    expect(names(base)).not.toContain('host_onboarding_status');
+    expect(names({ ...base, hostId: 'host-1' })).toContain('host_onboarding_status');
   });
 
   it('offers none of them to an existing host', () => {
@@ -262,6 +270,29 @@ describe('start_host_application', () => {
     });
     expect((await call('start_host_application')).error).toBe('cooldown');
     expect(startApplication).not.toHaveBeenCalled();
+  });
+
+  it('starts a refile after a decline from the answers already on file', async () => {
+    findOrCreateAccountForPhone.mockResolvedValue({ ok: true, userId: 'user-1', created: false });
+    loadExistingApplication.mockResolvedValue({
+      id: 'app-0',
+      status: 'rejected',
+      reviewedAt: new Date('2026-12-01T09:00:00Z'),
+      documents: [],
+    });
+    getLeadApplication.mockResolvedValue(completeApplication);
+    const out = await call('start_host_application');
+    expect(prefillFromApplication).toHaveBeenCalledWith('c-1', 'app-0');
+    expect(out.started).toBe(true);
+    expect(out.prefilled_from_previous_application).toBe(true);
+  });
+
+  it('does not prefill a first application', async () => {
+    findOrCreateAccountForPhone.mockResolvedValue({ ok: true, userId: 'user-1', created: true });
+    getLeadApplication.mockResolvedValue(emptyApplication);
+    const out = await call('start_host_application');
+    expect(prefillFromApplication).not.toHaveBeenCalled();
+    expect(out.prefilled_from_previous_application).toBeUndefined();
   });
 
   it('falls back to the web form when no account can be found or made', async () => {

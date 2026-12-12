@@ -2,7 +2,12 @@ import 'server-only';
 
 import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { hostLeads, type HostLeadDocument, type HostLeadDraft } from '@/db/schema';
+import {
+  hostApplications,
+  hostLeads,
+  type HostLeadDocument,
+  type HostLeadDraft,
+} from '@/db/schema';
 import { decryptPii, encryptPii } from '@/lib/pii-crypto';
 import type { HostDocumentType, HostIdentityType } from '@/features/host-applications/types';
 import type { ApplicationDraftState } from '@/features/host-leads/checklist';
@@ -65,10 +70,75 @@ export async function startApplication(
     .set({
       stage: 'applying',
       authUserId: input.authUserId,
+      applicationStartedAt: new Date(),
       ...(input.identityType ? { identityType: input.identityType } : {}),
       updatedAt: new Date(),
     })
     .where(eq(hostLeads.conversationId, conversationId));
+}
+
+/**
+ * Refiling after a decline: start the draft from the application on
+ * file, as the web form does, so the applicant changes what the team
+ * asked for instead of typing everything again. Only fills an empty
+ * draft — answers already given in this chat are never overwritten.
+ * ID number and IBAN are copied as stored (already encrypted). Returns
+ * true when the draft was filled.
+ */
+export async function prefillFromApplication(
+  conversationId: string,
+  applicationId: string,
+): Promise<boolean> {
+  const current = await getLeadApplication(conversationId);
+  if (!current) return false;
+  if (Object.keys(current.draft).length > 0 || current.identityNumber || current.iban) return false;
+  const [app] = await db
+    .select({
+      displayName: hostApplications.displayName,
+      bioEn: hostApplications.bioEn,
+      bioAr: hostApplications.bioAr,
+      languages: hostApplications.languages,
+      identityType: hostApplications.identityType,
+      identityNumber: hostApplications.identityNumber,
+      legalName: hostApplications.legalName,
+      dateOfBirth: hostApplications.dateOfBirth,
+      iban: hostApplications.iban,
+      bankName: hostApplications.bankName,
+      bankAccountHolder: hostApplications.bankAccountHolder,
+      vatNumber: hostApplications.vatNumber,
+      contactEmail: hostApplications.contactEmail,
+      city: hostApplications.city,
+      region: hostApplications.region,
+    })
+    .from(hostApplications)
+    .where(eq(hostApplications.id, applicationId))
+    .limit(1);
+  if (!app) return false;
+  const draft: HostLeadDraft = {
+    displayName: app.displayName,
+    bioEn: app.bioEn,
+    languages: [...app.languages],
+    region: app.region,
+    ...(app.bioAr ? { bioAr: app.bioAr } : {}),
+    ...(app.legalName ? { legalName: app.legalName } : {}),
+    ...(app.dateOfBirth ? { dateOfBirth: app.dateOfBirth } : {}),
+    ...(app.bankName ? { bankName: app.bankName } : {}),
+    ...(app.bankAccountHolder ? { bankAccountHolder: app.bankAccountHolder } : {}),
+    ...(app.vatNumber ? { vatNumber: app.vatNumber } : {}),
+    ...(app.contactEmail ? { contactEmail: app.contactEmail } : {}),
+  };
+  await db
+    .update(hostLeads)
+    .set({
+      draft,
+      identityType: app.identityType,
+      identityNumber: app.identityNumber,
+      iban: app.iban,
+      city: app.city,
+      updatedAt: new Date(),
+    })
+    .where(eq(hostLeads.id, current.leadId));
+  return true;
 }
 
 /** Validated answers to merge into the draft; an absent key leaves the stored value alone. */

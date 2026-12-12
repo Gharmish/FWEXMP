@@ -199,7 +199,9 @@ describe('intakeDocument', () => {
     );
     expect(await intakeDocument(input)).toEqual({ ok: false, reason: 'type' });
     expect(upload).not.toHaveBeenCalled();
-    expect(updates).toEqual([]);
+    // Refused, but still somebody's document: Twilio's copy goes too.
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'DELETE']);
+    expect(updates).toEqual([{ values: { mediaUrl: null } }]);
   });
 
   it('refuses an oversized file on its declared length', async () => {
@@ -207,6 +209,7 @@ describe('intakeDocument', () => {
     stubFetch(PDF, 'application/pdf', { 'content-length': String(5 * 1024 * 1024) });
     expect(await intakeDocument(input)).toEqual({ ok: false, reason: 'size' });
     expect(upload).not.toHaveBeenCalled();
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'DELETE']);
   });
 
   it('refuses an oversized body even without a declared length', async () => {

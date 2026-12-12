@@ -28,6 +28,7 @@ import { findOrCreateAccountForPhone } from '@/features/host-leads/account';
 import {
   getLeadApplication,
   markLeadSubmitted,
+  prefillFromApplication,
   saveApplicationDetails,
   setLeadDocument,
   startApplication,
@@ -329,10 +330,22 @@ async function startTool(input: unknown, ctx: ApplicationToolContext) {
     authUserId: account.userId,
     identityType: identityOf(applicantType),
   });
+  // Refiling after a decline starts from what is on file, like the form.
+  const prefilled =
+    existing?.status === 'rejected'
+      ? await prefillFromApplication(ctx.conversationId, existing.id)
+      : false;
   const state = await getLeadApplication(ctx.conversationId);
   if (!state) return json({ error: 'unavailable', note: 'Try again in a moment.' });
   return json({
     started: true,
+    ...(prefilled
+      ? {
+          prefilled_from_previous_application: true,
+          prefilled_note:
+            "Their earlier application was declined, and its answers are already filled in below. The team's notes on what to change are on their application page (sign in with this number at /host/apply); you cannot see them. Ask what they need to change, save only that, and ask again for any document the checklist lists as missing.",
+        }
+      : {}),
     ...(await checklistFor(state, existing, ctx.locale)),
     note: 'Collect the details one question at a time, saving each answer with save_application_details as you get it. Tell the applicant once, now, that ID and bank details go only to the Gharmish team for verification and payouts.',
   });

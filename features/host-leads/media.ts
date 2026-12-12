@@ -1,8 +1,8 @@
 import 'server-only';
 
-import { and, desc, eq, gt, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNotNull, lte } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { conversationMessages } from '@/db/schema';
+import { conversationMessages, hostLeads } from '@/db/schema';
 import { serverEnv } from '@/lib/env';
 import { reportError } from '@/lib/log';
 import { matchesDeclaredType } from '@/lib/file-signature';
@@ -120,8 +120,11 @@ async function pendingMedia(conversationId: string): Promise<PendingMedia[]> {
 const baseType = (contentType: string | null) =>
   (contentType ?? '').split(';')[0].trim().toLowerCase();
 
-/** Delete Twilio's copy and clear the link. A failed delete keeps the link so it can be retried. */
-async function discardFromTwilio(media: PendingMedia[]): Promise<void> {
+/**
+ * Delete Twilio's copy and clear the link. A failed delete keeps the
+ * link so `sweepLeadMedia` can retry it. Returns how many were cleared.
+ */
+async function discardFromTwilio(media: PendingMedia[]): Promise<number> {
   const cleared: string[] = [];
   for (const item of media) {
     try {
@@ -149,6 +152,14 @@ async function discardFromTwilio(media: PendingMedia[]): Promise<void> {
       .set({ mediaUrl: null })
       .where(inArray(conversationMessages.id, cleared));
   }
+  return cleared.length;
+}
+
+/** Never throws: a clean-up failure must not change what the intake answers. */
+async function discardQuietly(media: PendingMedia[]): Promise<void> {
+  await discardFromTwilio(media).catch((error: unknown) =>
+    reportError(error, { surface: 'host-leads:media:discard' }),
+  );
 }
 
 export interface MediaIntakeInput {
@@ -195,17 +206,24 @@ export async function intakeDocument(input: MediaIntakeInput): Promise<MediaInta
       });
       return { ok: false, reason: 'unavailable' };
     }
+    // A file we refuse is still somebody's identity document: it is not
+    // kept, so Twilio's copy goes too.
     // Refuse on the declared length before reading a large body at all.
     if (Number(res.headers.get('content-length') ?? 0) > MAX_DOCUMENT_BYTES) {
+      await discardQuietly([chosen]);
       return { ok: false, reason: 'size' };
     }
     const bytes = new Uint8Array(await res.arrayBuffer());
     const contentType =
       baseType(res.headers.get('content-type')) || baseType(chosen.mediaContentType);
     const check = validateDocument({ size: bytes.byteLength, type: contentType });
-    if (!check.ok) return { ok: false, reason: check.reason === 'size' ? 'size' : 'type' };
+    if (!check.ok) {
+      await discardQuietly([chosen]);
+      return { ok: false, reason: check.reason === 'size' ? 'size' : 'type' };
+    }
     // A PDF or image by declaration only is refused, as on the form (SEC-05).
     if (!(await matchesDeclaredType(new Blob([bytes]), check.contentType))) {
+      await discardQuietly([chosen]);
       return { ok: false, reason: 'type' };
     }
 
@@ -223,9 +241,7 @@ export async function intakeDocument(input: MediaIntakeInput): Promise<MediaInta
 
     // Stored. Nothing below may fail the intake: the worst outcome is a
     // Twilio copy that outlives this call, which is reported and retried.
-    await discardFromTwilio([chosen, ...extras]).catch((error: unknown) =>
-      reportError(error, { surface: 'host-leads:media:discard' }),
-    );
+    await discardQuietly([chosen, ...extras]);
 
     return {
       ok: true,
@@ -242,6 +258,50 @@ export async function intakeDocument(input: MediaIntakeInput): Promise<MediaInta
     reportError(error, { surface: 'host-leads:media' });
     return { ok: false, reason: 'unavailable' };
   }
+}
+
+/** How long a document may sit at Twilio before the sweep goes after it. */
+const MEDIA_SWEEP_MIN_AGE_MS = 3_600_000;
+
+/**
+ * Retry the deletes that failed, and catch documents the applicant sent
+ * that no tool call picked up. Every document-like attachment received
+ * since an application was opened in the chat is an identity document;
+ * once it is an hour old it has either been stored or will not be, so
+ * Twilio's copy has no purpose. Attachments from before the application
+ * was opened (a photo of the farm, a question) are left alone. Returns
+ * how many were cleared.
+ */
+export async function sweepLeadMedia(now: Date = new Date(), limit = 20): Promise<number> {
+  const sid = serverEnv.TWILIO_ACCOUNT_SID;
+  if (!sid || !serverEnv.TWILIO_AUTH_TOKEN) return 0;
+  const rows = await db
+    .select({
+      id: conversationMessages.id,
+      mediaUrl: conversationMessages.mediaUrl,
+      mediaContentType: conversationMessages.mediaContentType,
+    })
+    .from(conversationMessages)
+    .innerJoin(hostLeads, eq(hostLeads.conversationId, conversationMessages.conversationId))
+    .where(
+      and(
+        eq(conversationMessages.direction, 'in'),
+        isNotNull(conversationMessages.mediaUrl),
+        isNotNull(hostLeads.applicationStartedAt),
+        gte(conversationMessages.createdAt, hostLeads.applicationStartedAt),
+        lte(conversationMessages.createdAt, new Date(now.getTime() - MEDIA_SWEEP_MIN_AGE_MS)),
+      ),
+    )
+    .orderBy(desc(conversationMessages.createdAt))
+    .limit(limit);
+  const stale = rows.flatMap((r) =>
+    r.mediaUrl &&
+    isOwnTwilioMediaUrl(r.mediaUrl, sid) &&
+    ACCEPTED_DOCUMENT_MIME.includes(baseType(r.mediaContentType))
+      ? [{ ...r, mediaUrl: r.mediaUrl }]
+      : [],
+  );
+  return stale.length > 0 ? discardFromTwilio(stale) : 0;
 }
 
 /** Best-effort removal of objects the application no longer references. */
