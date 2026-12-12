@@ -43,6 +43,7 @@ export const ADMIN_ALERT_KINDS = [
   'config_missing',
   'support_daily_report',
   'payment_ledger_anomaly',
+  'host_lead_new',
 ] as const;
 export type AdminAlertKind = (typeof ADMIN_ALERT_KINDS)[number];
 
@@ -2120,6 +2121,105 @@ export const conversationMessages = pgTable(
     uniqueIndex('conversation_messages_provider_uq')
       .on(t.providerMessageId)
       .where(sql`provider_message_id IS NOT NULL`),
+  ],
+);
+
+/**
+ * Where a prospective host stands (2026-12 host recruiter). `new` is a
+ * sender who showed interest; `qualified` once we know what they would
+ * host and where; `applying` while the application is being collected in
+ * the chat; `submitted` / `approved` mirror the application they filed
+ * (set from the application's own status, never by the model); `lost`
+ * is a lead that declined or went quiet past the last follow-up.
+ */
+export const hostLeadStageEnum = pgEnum('host_lead_stage', [
+  'new',
+  'qualified',
+  'applying',
+  'submitted',
+  'approved',
+  'lost',
+]);
+
+/**
+ * The non-sensitive part of an application being collected over
+ * WhatsApp, keyed like `hostApplicationSchema`. The ID number and the
+ * IBAN are NOT here: they sit in their own encrypted columns.
+ */
+export interface HostLeadDraft {
+  displayName?: string;
+  bioEn?: string;
+  bioAr?: string;
+  languages?: string[];
+  legalName?: string;
+  dateOfBirth?: string;
+  bankName?: string;
+  bankAccountHolder?: string;
+  vatNumber?: string;
+  contactEmail?: string;
+  region?: string;
+}
+
+/** A KYC document received in the chat and already in the private bucket. */
+export interface HostLeadDocument {
+  type: string;
+  objectKey: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
+/**
+ * A prospective host met on the WhatsApp line — one row per
+ * conversation. The recruiter persona of the support agent writes it
+ * (`save_host_lead`), `/admin/host-leads` reads it as a pipeline, and
+ * the in-chat application drafts into it until the applicant confirms
+ * and the row becomes a `host_applications` record.
+ *
+ * Deleted with its conversation (`purgeExpiredConversations`, 365 days):
+ * a lead never outlives the thread it came from. An approved lead's data
+ * lives on in `host_applications` / `hosts`.
+ */
+export const hostLeads = pgTable(
+  'host_leads',
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    conversationId: uuid()
+      .notNull()
+      .unique()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    stage: hostLeadStageEnum().notNull().default('new'),
+    /** What the person told us, in their own words — display only. */
+    name: text(),
+    city: text(),
+    /** The experience they would host ("coffee farm visit in Tanomah"). */
+    activity: text(),
+    /** Individual or registered company, once they have said which. */
+    identityType: hostIdentityTypeEnum(),
+    /** The agent's short English note for the team. */
+    notes: text(),
+    /** Supabase auth user created (or found) for this number when the application starts. */
+    authUserId: uuid(),
+    draft: jsonb().$type<HostLeadDraft>().notNull().default({}),
+    /** Encrypted like `host_applications.identity_number` (lib/pii-crypto.ts). */
+    identityNumber: text(),
+    /** Encrypted like `host_applications.iban`. */
+    iban: text(),
+    documents: jsonb().$type<HostLeadDocument[]>().notNull().default([]),
+    /** When the applicant confirmed the accuracy / PDPL / liability statement in the chat. */
+    termsAcceptedAt: timestamp({ withTimezone: true }),
+    /** The inbound message that carried that confirmation — the evidence. */
+    termsMessageId: uuid(),
+    applicationId: uuid().references(() => hostApplications.id, { onDelete: 'set null' }),
+    /** Follow-up templates sent to a lead that went quiet (capped). */
+    nudgeCount: integer().notNull().default(0),
+    lastNudgeAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // The admin pipeline lists by stage, most recently active first.
+    index('host_leads_stage_idx').on(t.stage, t.updatedAt),
   ],
 );
 

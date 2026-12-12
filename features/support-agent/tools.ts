@@ -27,6 +27,9 @@ import {
   todayInRiyadh,
 } from '@/features/bookings/lib/availability';
 import { openTicket, type TicketCategory, type TicketPriority } from '@/features/support/tickets';
+import { saveHostLead } from '@/features/host-leads/lead';
+import { saveHostLeadSchema } from '@/features/host-leads/schemas';
+import type { HostLeadSummary } from '@/features/host-leads/types';
 import { attemptIdentityChallenge } from './identity';
 
 /**
@@ -57,6 +60,8 @@ export interface ToolContext {
   identityVerifiedAt?: Date | null;
   /** The guest has an email to challenge against; false ⇒ no challenge is possible. */
   guestHasEmail: boolean;
+  /** The prospective-host lead on this conversation, when one has been saved. */
+  lead?: HostLeadSummary | null;
 }
 
 /** Bank-detail writes need a recent proof, not a day-old one (AI-04). */
@@ -95,6 +100,15 @@ const TICKET_PRIORITIES: TicketPriority[] = ['urgent', 'high', 'normal'];
 const HOST_TOOL_NAMES = new Set(['list_host_bookings', 'decide_booking_request']);
 
 /**
+ * Recruiter tools — for someone who might become a host. Never offered
+ * to a sender who already is one: an existing host is not a prospect.
+ */
+const PROSPECT_TOOL_NAMES = new Set(['save_host_lead']);
+
+/** One page per lead, however often it is saved afterwards. */
+const HOST_LEAD_ALERT_QUIET_MS = 365 * 24 * 3_600_000;
+
+/**
  * Tools that change a booking or nominate where its refund is wired.
  *
  * Each one requires `bookingViewerCanAccess` on the web — a signed-in
@@ -124,6 +138,7 @@ export function toolsFor(
 ): Anthropic.Tool[] {
   return TOOLS.filter((tool) => {
     if (HOST_TOOL_NAMES.has(tool.name)) return Boolean(ctx.hostId);
+    if (PROSPECT_TOOL_NAMES.has(tool.name)) return !ctx.hostId;
     if (WRITE_TOOL_NAMES.has(tool.name)) return ctx.identityVerified;
     if (tool.name === 'verify_identity') {
       return Boolean(ctx.guestId) && !ctx.identityVerified && ctx.guestHasEmail;
@@ -259,6 +274,38 @@ export const TOOLS: Anthropic.Tool[] = [
         },
       },
       required: ['reference_code', 'decision', 'confirmation_quote'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'save_host_lead',
+    description:
+      'PROSPECTIVE HOSTS ONLY: record someone who is interested in hosting an experience on Gharmish, so the partnerships team can see them. Call it as soon as the person has shown interest in hosting and you know at least one of: what they would host, where, their name, or whether they are an individual or a company. Call it again whenever you learn more — fields you leave out keep what was saved before. This does not submit an application and promises nothing; never tell the person they are approved or registered as a host.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The name the person gave, as they wrote it.' },
+        city: {
+          type: 'string',
+          description: 'Town or area where they would host, e.g. Abha, Tanomah, Rijal Almaa.',
+        },
+        activity: {
+          type: 'string',
+          description:
+            'What they would host, in one English sentence, e.g. "Half-day coffee farm visit with tasting".',
+        },
+        applicant_type: {
+          type: 'string',
+          enum: ['individual', 'company'],
+          description:
+            'individual = hosting in their own name; company = a registered business with a commercial registration.',
+        },
+        notes: {
+          type: 'string',
+          description:
+            'Anything else the team should know, in English: experience, licences they mentioned, questions left open. 1–3 sentences.',
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -804,6 +851,54 @@ export async function runTool(
           };
         }
         return { result: JSON.stringify(outcome) };
+      }
+      case 'save_host_lead': {
+        if (ctx.hostId) {
+          return {
+            result: JSON.stringify({
+              error: 'already_a_host',
+              note: 'This number already belongs to a Gharmish host. Help them as a host; do not save a lead.',
+            }),
+          };
+        }
+        const parsed = saveHostLeadSchema.safeParse(input);
+        if (!parsed.success) {
+          return {
+            result: JSON.stringify({
+              error: 'invalid_input',
+              note: 'Shorten the values and call again: name and city up to 80 characters, activity up to 300, notes up to 500.',
+            }),
+          };
+        }
+        const { lead, becameQualified } = await saveHostLead(ctx.conversationId, parsed.data);
+        if (becameQualified) {
+          // Supply is the scarcest resource — the team hears about a
+          // prospect once it is worth a call. Fingerprinted per lead so
+          // later saves never page again.
+          await notifyAdmin(
+            'host_lead_new',
+            {
+              from: ctx.address,
+              name: lead.name,
+              city: lead.city,
+              activity: lead.activity,
+              conversationId: ctx.conversationId,
+            },
+            { fingerprint: `host-lead:${lead.id}`, quietWindowMs: HOST_LEAD_ALERT_QUIET_MS },
+          );
+        }
+        return {
+          result: JSON.stringify({
+            saved: true,
+            stage: lead.stage,
+            still_unknown: [
+              lead.activity ? null : 'what they would host',
+              lead.city ? null : 'where',
+              lead.identityType ? null : 'individual or company',
+              lead.name ? null : 'their name',
+            ].filter(Boolean),
+          }),
+        };
       }
       case 'open_ticket':
       case 'escalate_to_human': {

@@ -80,7 +80,8 @@
       "guestsTitle": "Guests",
       "guestDetailTitle": "Guest profile",
       "supportTitle": "Support inbox",
-      "alertsTitle": "Admin alerts"
+      "alertsTitle": "Admin alerts",
+      "hostLeadsTitle": "Prospective hosts"
     },
     "eyebrow": "Admin",
     "title": "Gharmish admin.",
@@ -453,6 +454,10 @@
       "alerts": {
         "title": "Alerts",
         "description": "Money anomalies, failed jobs, missing configuration and escalations the platform paged you about."
+      },
+      "hostLeads": {
+        "title": "Prospective hosts",
+        "description": "People who asked about hosting on WhatsApp, from first message to approved host."
       }
     },
     "settings": {
@@ -1658,6 +1663,38 @@
         "toBot": "Hand back to assistant",
         "toBotPending": "Handing back"
       }
+    },
+    "hostLeads": {
+      "eyebrow": "Host pipeline",
+      "title": "Prospective hosts.",
+      "intro": "Everyone who has asked about hosting on the WhatsApp line. The assistant saves what they tell it; open the conversation to read it or reply yourself.",
+      "unknownName": "Name not given",
+      "activityUnknown": "Has not said what they would host yet",
+      "cityUnknown": "Place not given",
+      "stage": {
+        "new": "New",
+        "qualified": "Qualified",
+        "applying": "Applying",
+        "submitted": "Application filed",
+        "approved": "Approved",
+        "lost": "Lost"
+      },
+      "type": {
+        "national_id": "Individual",
+        "cr": "Company"
+      },
+      "notesLabel": "Note from the assistant",
+      "lastInbound": "Last message {date}",
+      "firstSeen": "First contact {date}",
+      "openConversation": "Open conversation",
+      "openApplication": "Open application",
+      "countLabel": "{count, plural, one {# person} other {# people}}",
+      "limitNote": "Showing the {count} most recently active.",
+      "empty": {
+        "eyebrow": "Nothing yet",
+        "title": "No prospective hosts yet",
+        "description": "When someone asks about hosting on WhatsApp, they appear here."
+      }
     }
   },
   "adminMfa": {
@@ -1689,6 +1726,7 @@
     }
   },
   "hosting": {
+    "whatsappPrefill": "Hello, I'd like to host an experience on Gharmish.",
     "meta": {
       "title": "Become a host in Abha & Aseer",
       "description": "Partner with Gharmish to host authentic Aseeri experiences. See who can host, how the partnership works, what to prepare, and how payouts work — then apply."
@@ -1699,7 +1737,8 @@
       "intro": "You already know something worth sharing — a craft, a trail, a table, a story. Gharmish is a partnership marketplace, not a passive listing site: we work alongside a small circle of local hosts — with photography, training, and distribution — and share the upside fairly.",
       "meta": "Applying doesn't list anything yet. Our partnerships team reviews every application and follows up to talk through payouts, licensing, and the experience you'd love to host.",
       "primaryCta": "Apply to host",
-      "secondaryCta": "Browse experiences"
+      "secondaryCta": "Browse experiences",
+      "whatsappCta": "Chat with us on WhatsApp"
     },
     "audience": {
       "heading": "Who can host",
@@ -1771,7 +1810,7 @@
     },
     "payout": {
       "heading": "Payouts and responsibility",
-      "revenueShare": "Gharmish takes a fair revenue share, agreed with you as part of your partnership — we'll walk you through the numbers before anything is signed.",
+      "revenueShare": "Gharmish's commission is {commission}% of each booking, and the rest is yours. We go through the numbers with you before your first experience goes live.",
       "payouts": "You're paid when a booking is completed. We transfer what you're owed to your Saudi IBAN and record every transfer in the payout ledger in your dashboard, where you can update your IBAN anytime.",
       "liability": "Hosts are solely responsible and fully liable for the experiences they deliver. Gharmish does not provide insurance — make sure you're properly covered for the activities you host."
     },
@@ -1782,7 +1821,8 @@
       "eyebrow": "Host with Gharmish",
       "title": "Know Aseer like nobody else?",
       "body": "Tell us about yourself and the experience you'd love to host. We'll take it from there.",
-      "button": "Apply to host"
+      "button": "Apply to host",
+      "whatsappLink": "Or ask us on WhatsApp first"
     }
   },
   "hostApply": {
