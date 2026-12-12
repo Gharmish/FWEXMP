@@ -31,6 +31,15 @@ import { saveHostLead } from '@/features/host-leads/lead';
 import { saveHostLeadSchema } from '@/features/host-leads/schemas';
 import type { HostLeadSummary } from '@/features/host-leads/types';
 import { attemptIdentityChallenge } from './identity';
+import { confirmationPresent } from './confirmation';
+import {
+  APPLICATION_TOOL_NAMES,
+  HOST_APPLICATION_TOOLS,
+  START_APPLICATION_TOOL,
+  runHostApplicationTool,
+} from './tools-host-application';
+
+export { confirmationPresent };
 
 /**
  * Tools the support agent may call. Identity is never a parameter: every
@@ -127,18 +136,25 @@ const WRITE_TOOL_NAMES = new Set([
  * The tool set for this sender.
  *
  * Host tools only appear for hosts. The write tools only appear once the
- * sender has passed the identity challenge, and `verify_identity` only
+ * sender has passed the identity challenge, the host-application tools
+ * only while an application is open on the conversation, and
+ * `verify_identity` only
  * appears while it is both needed and possible — so the model is never
  * offered an action it would have to be talked out of, and never asks
  * for an email it cannot check. `runTool` re-checks anyway: a tool list
  * is guidance to the model, not an authorization boundary.
  */
 export function toolsFor(
-  ctx: Pick<ToolContext, 'hostId' | 'guestId' | 'identityVerified' | 'guestHasEmail'>,
+  ctx: Pick<ToolContext, 'hostId' | 'guestId' | 'identityVerified' | 'guestHasEmail' | 'lead'>,
 ): Anthropic.Tool[] {
+  const applying = ctx.lead?.stage === 'applying';
   return TOOLS.filter((tool) => {
     if (HOST_TOOL_NAMES.has(tool.name)) return Boolean(ctx.hostId);
     if (PROSPECT_TOOL_NAMES.has(tool.name)) return !ctx.hostId;
+    // The application tools exist only while an application is open, and
+    // the tool that opens one only while none is.
+    if (tool.name === START_APPLICATION_TOOL) return !ctx.hostId && !applying;
+    if (APPLICATION_TOOL_NAMES.has(tool.name)) return !ctx.hostId && applying;
     if (WRITE_TOOL_NAMES.has(tool.name)) return ctx.identityVerified;
     if (tool.name === 'verify_identity') {
       return Boolean(ctx.guestId) && !ctx.identityVerified && ctx.guestHasEmail;
@@ -309,6 +325,7 @@ export const TOOLS: Anthropic.Tool[] = [
       additionalProperties: false,
     },
   },
+  ...HOST_APPLICATION_TOOLS,
   {
     name: 'verify_identity',
     description:
@@ -370,27 +387,6 @@ function str(input: unknown, key: string): string | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const value = (input as Record<string, unknown>)[key];
   return typeof value === 'string' ? value : undefined;
-}
-
-/**
- * The guest's confirming words must appear in the message that triggered
- * this turn (whitespace/case-insensitive, Arabic diacritics stripped),
- * and that message must be short enough to be an answer rather than a
- * new request. The model cannot confirm on the guest's behalf.
- */
-export function confirmationPresent(quote: string, lastInbound: string): boolean {
-  const norm = (v: string) =>
-    v
-      .normalize('NFKC')
-      .replace(/[\u064B-\u0652\u0640]/g, '')
-      .replace(/[^\p{L}\p{N}\s]/gu, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
-  const q = norm(quote);
-  const m = norm(lastInbound);
-  if (!q || q.length < 2 || !m) return false;
-  return m.includes(q) && m.length <= 200;
 }
 
 /**
@@ -458,6 +454,9 @@ const OWNERSHIP_CHECKED_TOOLS = new Set([
   'reschedule_booking',
   'submit_refund_bank_details',
   'decide_booking_request',
+  'save_application_details',
+  'attach_application_document',
+  'submit_host_application',
 ]);
 
 const HANDED_TO_HUMAN = {
@@ -541,6 +540,9 @@ export async function runTool(
     if (OWNERSHIP_CHECKED_TOOLS.has(name) && (await threadTakenOver(ctx))) {
       return { result: JSON.stringify(HANDED_TO_HUMAN) };
     }
+    // The host application has its own module; null means "not one of mine".
+    const application = await runHostApplicationTool(name, input, ctx);
+    if (application) return application;
     switch (name) {
       case 'list_my_bookings': {
         if (!ctx.guestId) {

@@ -3,14 +3,9 @@
 import { matchesDeclaredType } from '@/lib/file-signature';
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
-import { and, eq } from 'drizzle-orm';
-import { db } from '@/lib/db';
 import { serverEnv, hasSupabaseAuth } from '@/lib/env';
-import { hostApplications, hostApplicationDocuments, hostApplicationEvents } from '@/db/schema';
 import { redirect } from '@/lib/i18n';
 import { reportError } from '@/lib/log';
-import { notifyAdmin } from '@/lib/admin-alerts';
-import { sendApplicationReceivedEmail } from '@/features/host-applications/lib/application-email';
 import { getCurrentUser } from '@/features/auth/queries';
 import { getSupabaseUserStorage, uploadAsUser } from '@/lib/supabase/server';
 import {
@@ -32,7 +27,14 @@ import type {
   HostIdentityType,
 } from '@/features/host-applications/types';
 import { HOST_LANGUAGE_OPTIONS } from '@/features/host-applications/types';
-import { decryptPii, encryptPii } from '@/lib/pii-crypto';
+import {
+  announceSubmission,
+  loadExistingApplication,
+  persistApplication,
+  replacedObjectKeys,
+  resubmissionBlock,
+  type StoredDocument,
+} from '@/features/host-applications/lib/submit-core';
 
 /**
  * Server action for the host-apply form. Mirrors the booking action
@@ -112,14 +114,6 @@ const FIELD_NAMES: readonly HostApplyFieldName[] = [
   'city',
   'region',
 ];
-
-/**
- * Anti-nuisance cooldown after a rejection (2026-07 audit L2). Kept
- * deliberately short: rejections usually mean "fix X and refile", and
- * supply is the scarcest resource — a genuine host must be able to come
- * back tomorrow. It only stops same-day refile spam of the review queue.
- */
-const REAPPLY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 function formValue(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -288,64 +282,26 @@ export async function submitHostApplication(
     redirect({ href: '/host/apply/submitted', locale: input.locale });
   }
 
-  // DB path: upsert by userId so re-submission after rejection updates
-  // the same row rather than appending a second one.
-  // Hoisted: the post-transaction admin alert fires on first submission
-  // only (see below), and `existing` is scoped to the try.
-  let hadExistingApplication = false;
+  // DB path. Everything from "is a new submission allowed" to the audit
+  // row lives in lib/submit-core.ts, shared with the WhatsApp agent; this
+  // action owns only what is specific to the form: staging the uploaded
+  // files and putting them in the bucket under the applicant's session.
+  let firstSubmission = false;
   try {
-    const existing = await db.query.hostApplications.findFirst({
-      where: (a) => eq(a.userId, user.id),
-      columns: {
-        id: true,
-        status: true,
-        reviewedAt: true,
-        identityType: true,
-        identityNumber: true,
-        legalName: true,
-        iban: true,
-      },
-      with: { documents: { columns: { type: true, status: true, objectKey: true } } },
-    });
-    hadExistingApplication = Boolean(existing);
+    const existing = await loadExistingApplication(user.id);
+    firstSubmission = !existing;
 
-    // A document verdict was given against the identity on file at the
-    // time (2026-10-11, issue #43). When a resubmission changes any of
-    // the fields a reviewer checks the documents against, a carried-over
-    // `approved` verdict no longer vouches for anything — it goes back
-    // to `pending` below, so approval's `documents_incomplete` gate holds
-    // until an admin has looked again. A value that fails to decrypt
-    // comes back verbatim and so compares as changed: the safe side.
-    const identityChanged =
-      existing !== undefined &&
-      (existing.identityType !== input.identityType ||
-        decryptPii(existing.identityNumber) !== input.identityNumber ||
-        existing.legalName !== input.legalName ||
-        decryptPii(existing.iban) !== input.iban);
-
-    // Refuse an approved re-submission HERE, before the KYC upload
-    // loop below (2026-07-28 fourth audit). Refusing inside the
-    // transaction still let the files land in the private bucket
-    // first, and the early return skipped the replaced-object
-    // cleanup — so an approved host could push unbounded uploads
-    // that nothing would ever reclaim. An approved application is a
-    // compliance record; changing verified details is admin-mediated.
-    if (existing?.status === 'approved') {
-      return { success: false, message: 'already_approved', values: currentValues(formData) };
+    // Refuse HERE, before the KYC upload loop below (2026-07-28 fourth
+    // audit). Refusing inside the transaction still let the files land
+    // in the private bucket first, and the early return skipped the
+    // replaced-object cleanup — so an approved host could push unbounded
+    // uploads that nothing would ever reclaim.
+    const block = resubmissionBlock(existing);
+    if (block) {
+      return { success: false, message: block, values: currentValues(formData) };
     }
 
-    // A just-rejected applicant waits out the cooldown before refiling.
-    // `reviewedAt` is nulled on every resubmission, so the clock only
-    // runs from an actual admin decision.
-    if (
-      existing?.status === 'rejected' &&
-      existing.reviewedAt &&
-      Date.now() - existing.reviewedAt.getTime() < REAPPLY_COOLDOWN_MS
-    ) {
-      return { success: false, message: 'cooldown', values: currentValues(formData) };
-    }
-
-    // --- Documents: validate, then upload, then (below) persist. ---
+    // --- Documents: validate, then upload, then persist. ---
     const existingByType = new Map<HostDocumentType, { status: string; objectKey: string }>(
       (existing?.documents ?? []).map((d) => [
         d.type,
@@ -366,157 +322,57 @@ export async function submitHostApplication(
       }
       staged = result.staged;
 
-      if (staged.length > 0) {
-        for (const doc of staged) {
-          // The applicant's own token writes their own KYC folder (SEC-06);
-          // the helper reports and falls back to the service key only on a
-          // policy refusal.
-          const uploaded = await uploadAsUser(KYC_DOCUMENTS_BUCKET, {
-            key: doc.objectKey,
-            file: doc.file,
-            contentType: doc.contentType,
+      for (const doc of staged) {
+        // The applicant's own token writes their own KYC folder (SEC-06);
+        // the helper reports and falls back to the service key only on a
+        // policy refusal.
+        const uploaded = await uploadAsUser(KYC_DOCUMENTS_BUCKET, {
+          key: doc.objectKey,
+          file: doc.file,
+          contentType: doc.contentType,
+        });
+        if (uploaded.error === 'no_session') {
+          return { success: false, message: 'auth_required', values: currentValues(formData) };
+        }
+        if (uploaded.error) {
+          reportError(new Error('KYC document upload failed'), {
+            surface: 'host-applications:uploadDocument',
+            userId: user.id,
+            documentType: doc.type,
           });
-          if (uploaded.error === 'no_session') {
-            return { success: false, message: 'auth_required', values: currentValues(formData) };
-          }
-          if (uploaded.error) {
-            reportError(new Error('KYC document upload failed'), {
-              surface: 'host-applications:uploadDocument',
-              userId: user.id,
-              documentType: doc.type,
-            });
-            return {
-              success: false,
-              message: 'upload_failed',
-              values: currentValues(formData),
-            };
-          }
+          return {
+            success: false,
+            message: 'upload_failed',
+            values: currentValues(formData),
+          };
         }
       }
     }
 
-    await db.transaction(async (tx) => {
-      const applicationValues = {
-        contactPhone: user.phone,
-        contactEmail: input.contactEmail ?? null,
-        displayName: input.displayName,
-        bioEn: input.bioEn,
-        // Blank Arabic stays null — the approval step then seeds the host
-        // row's notNull bioAr with a fallback marker (admin-actions.ts).
-        bioAr: input.bioAr.length > 0 ? input.bioAr : null,
-        languages: [...input.languages],
-        identityType: input.identityType,
-        // Identity + bank PII encrypted at rest (lib/pii-crypto.ts;
-        // validated by the zod schema BEFORE encryption).
-        identityNumber: encryptPii(input.identityNumber),
-        legalName: input.legalName,
-        dateOfBirth: input.dateOfBirth ?? null,
-        iban: encryptPii(input.iban),
-        bankName: input.bankName,
-        bankAccountHolder: input.bankAccountHolder,
-        vatNumber: input.vatNumber ?? null,
-        termsAcceptedAt: new Date(),
-        city: input.city,
-        region: input.region,
-      };
-
-      let applicationId: string;
-      const logsEvent = true;
-      if (existing) {
-        applicationId = existing.id;
-        await tx
-          .update(hostApplications)
-          .set({
-            ...applicationValues,
-            // Re-submissions reset to pending for re-review.
-            status: 'pending',
-            reviewerNotes: null,
-            reviewedAt: null,
-            updatedAt: new Date(),
-          })
-          .where(eq(hostApplications.id, existing.id));
-      } else {
-        const [inserted] = await tx
-          .insert(hostApplications)
-          .values({ userId: user.id, ...applicationValues, status: 'pending' })
-          .returning({ id: hostApplications.id });
-        applicationId = inserted.id;
-      }
-
-      if (existing && identityChanged) {
-        await tx
-          .update(hostApplicationDocuments)
-          .set({
-            status: 'pending',
-            reviewerNotes: null,
-            reviewedByUserId: null,
-            reviewedAt: null,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(hostApplicationDocuments.applicationId, existing.id),
-              eq(hostApplicationDocuments.status, 'approved'),
-            ),
-          );
-      }
-
-      // Upsert the freshly-uploaded documents. A replacement resets the
-      // review verdict to pending; untouched documents keep theirs
-      // unless the identity changed (above).
-      for (const doc of staged) {
-        await tx
-          .insert(hostApplicationDocuments)
-          .values({
-            applicationId,
-            type: doc.type,
-            objectKey: doc.objectKey,
-            fileName: doc.file.name || doc.type,
-            contentType: doc.contentType,
-            sizeBytes: doc.file.size,
-          })
-          .onConflictDoUpdate({
-            target: [hostApplicationDocuments.applicationId, hostApplicationDocuments.type],
-            set: {
-              objectKey: doc.objectKey,
-              fileName: doc.file.name || doc.type,
-              contentType: doc.contentType,
-              sizeBytes: doc.file.size,
-              status: 'pending',
-              reviewerNotes: null,
-              reviewedByUserId: null,
-              reviewedAt: null,
-              updatedAt: new Date(),
-            },
-          });
-      }
-
-      // Audit row — captures every submission cycle, including
-      // resubmissions after rejection. Only `submitted` events come
-      // from this action; admin decisions live in admin-actions.ts.
-      if (logsEvent) {
-        await tx.insert(hostApplicationEvents).values({
-          applicationId,
-          event: 'submitted',
-          reviewerUserId: null,
-          reviewerNotes: null,
-        });
-      }
+    const documents: StoredDocument[] = staged.map((doc) => ({
+      type: doc.type,
+      objectKey: doc.objectKey,
+      fileName: doc.file.name || doc.type,
+      contentType: doc.contentType,
+      sizeBytes: doc.file.size,
+    }));
+    await persistApplication({
+      userId: user.id,
+      contactPhone: user.phone,
+      input,
+      existing,
+      documents,
     });
 
     // Best-effort cleanup of replaced storage objects — the DB rows no
     // longer reference them. A failure here never fails the submit.
-    if (documentsEnabled && staged.length > 0) {
-      const replacedKeys = staged
-        .map((doc) => existingByType.get(doc.type)?.objectKey)
-        .filter((key): key is string => Boolean(key));
-      if (replacedKeys.length > 0) {
-        try {
-          const storage = await getSupabaseUserStorage();
-          await storage?.from(KYC_DOCUMENTS_BUCKET).remove(replacedKeys);
-        } catch (error) {
-          reportError(error, { surface: 'host-applications:cleanupDocuments', userId: user.id });
-        }
+    const replacedKeys = documentsEnabled ? replacedObjectKeys(existing, documents) : [];
+    if (replacedKeys.length > 0) {
+      try {
+        const storage = await getSupabaseUserStorage();
+        await storage?.from(KYC_DOCUMENTS_BUCKET).remove(replacedKeys);
+      } catch (error) {
+        reportError(error, { surface: 'host-applications:cleanupDocuments', userId: user.id });
       }
     }
   } catch (error) {
@@ -524,37 +380,9 @@ export async function submitHostApplication(
     return { success: false, message: 'server', values: currentValues(formData) };
   }
 
-  // Supply is the scarcest resource — the team hears about every new
-  // application without polling the queue. Best-effort, never blocks.
-  //
-  // Alert only on a FIRST submission (2026-07-28 third audit).
-  // `notifyAdmin` sends straight to the team inbox with no ledger row,
-  // dedupe, or throttle of its own, and re-submission is unlimited by
-  // design (that's how an applicant fixes a rejected document) — so
-  // this was an unbounded outbound-mail amplifier any authenticated
-  // user could drive from the Submit button. Re-submissions still show
-  // up in the admin queue, which is where they get worked.
-  if (!hadExistingApplication) {
-    await notifyAdmin('host_application_submitted', {
-      displayName: input.displayName,
-      city: input.city,
-      languages: input.languages.join(', '),
-    });
-  }
-
-  // Acknowledge the applicant — every submission (including resubmits)
-  // gets its receipt. Unlike the admin alert this goes through the
-  // dispatcher (ledgered), and the applicant is the one person who can't
-  // spam anyone but themselves. Best-effort, never blocks the submit.
-  try {
-    await sendApplicationReceivedEmail({
-      contactEmail: input.contactEmail,
-      displayName: input.displayName,
-      languages: input.languages,
-    });
-  } catch (error) {
-    reportError(error, { surface: 'host-applications:receivedEmail', userId: user.id });
-  }
+  // The team hears about a first submission; the applicant gets a
+  // receipt for every one. Best-effort, never blocks the submit.
+  await announceSubmission({ userId: user.id, firstSubmission, input });
 
   revalidatePath('/[locale]/(site)/host/apply', 'page');
   redirect({ href: '/host/apply/submitted', locale: input.locale });

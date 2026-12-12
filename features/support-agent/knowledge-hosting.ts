@@ -41,7 +41,7 @@ const DOCUMENT_LABELS: Record<string, string> = {
 };
 
 /** An individual's tourism licence is the Ministry of Tourism freelance permit. */
-function documentLabel(identity: HostIdentityType, type: string): string {
+export function documentLabel(identity: HostIdentityType, type: string): string {
   if (type === 'tourism_license' && identity === 'national_id') {
     return 'Ministry of Tourism freelance permit';
   }

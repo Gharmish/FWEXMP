@@ -380,7 +380,16 @@ export function toolResultOk(result: string): boolean {
   }
 }
 
-const REDACTED_TOOL_FIELDS = new Set(['iban', 'beneficiary_name']);
+const REDACTED_TOOL_FIELDS = new Set([
+  'iban',
+  'beneficiary_name',
+  // Host application over WhatsApp (2026-12): the ID number is stored
+  // encrypted on the application, so it must not sit in this log either.
+  'identity_number',
+  'date_of_birth',
+]);
+/** Kept as their last four characters, so a log line can still be matched to a record. */
+const TAIL_ONLY_TOOL_FIELDS = new Set(['iban', 'identity_number']);
 
 /**
  * The tool-call log lives in conversation_messages for 12 months. Bank
@@ -393,7 +402,9 @@ export function redactToolInput(input: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (REDACTED_TOOL_FIELDS.has(key) && typeof value === 'string') {
-      out[key] = key === 'iban' ? `…${value.replace(/\s+/g, '').slice(-4)}` : '[redacted]';
+      out[key] = TAIL_ONLY_TOOL_FIELDS.has(key)
+        ? `…${value.replace(/\s+/g, '').slice(-4)}`
+        : '[redacted]';
     } else {
       out[key] = value;
     }

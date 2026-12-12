@@ -4400,7 +4400,7 @@
   "termsPage": {
     "eyebrow": "Legal",
     "title": "Terms of service",
-    "intro": "The agreement between you and Gharmish when you browse, book, or host — written to be read. Last updated 30 November 2026.",
+    "intro": "The agreement between you and Gharmish when you browse, book, or host — written to be read. Last updated 12 December 2026.",
     "platform": {
       "heading": "What Gharmish is",
       "body1": "Gharmish is an online marketplace that connects guests with independent local hosts offering experiences in the Aseer region of Saudi Arabia, operated from Abha under commercial registration (CR) 7051409212. Gharmish operates the platform, handles payments, and supports both sides — the experience itself is created and delivered by the host.",
@@ -4456,14 +4456,14 @@
   "privacyPage": {
     "eyebrow": "Legal",
     "title": "Privacy policy",
-    "intro": "What we collect, why, and the choices you have — in plain language, under the Saudi Personal Data Protection Law (PDPL). Last updated 30 November 2026.",
+    "intro": "What we collect, why, and the choices you have — in plain language, under the Saudi Personal Data Protection Law (PDPL). Last updated 12 December 2026.",
     "controller": {
       "heading": "Who is responsible for your data",
       "body": "Gharmish — operated from Abha, Aseer region, Saudi Arabia, under commercial registration (CR) 7051409212 — is the controller of the personal data processed on this platform. For any privacy question or request, contact us at the address in \"Your rights\" below."
     },
     "collect": {
       "heading": "What we collect",
-      "body1": "Account details you give us: your name, phone number, and email address. Booking details: the experience, date, group size, and any notes you share with a host. If you apply to host, we also collect identity-verification details — your legal name, national ID or commercial registration, date of birth, payout IBAN, and the documents you upload. They're used only to verify your application and pay your earnings, stored privately, and never shown to guests.",
+      "body1": "Account details you give us: your name, phone number, and email address. Booking details: the experience, date, group size, and any notes you share with a host. If you apply to host, we also collect identity-verification details — your legal name, national ID or commercial registration, date of birth, payout IBAN, and the documents you upload on the site or send in our WhatsApp chat. They're used only to verify your application and pay your earnings, stored privately, and never shown to guests. If you apply in the WhatsApp chat, an automated assistant collects your answers but cannot open your documents: each file goes straight into private storage for our team to review, we delete the copy held by our messaging provider once it is stored, and your ID number and IBAN are masked in the saved conversation.",
       "body2": "Payment is handled by our licensed payment provider — your card details go directly to them, and Gharmish never stores your full card number. We also keep technical records such as sign-in events and error logs to keep the platform secure and working."
     },
     "use": {

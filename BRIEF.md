@@ -544,9 +544,16 @@ End user. Has:
   markety" still binds it. **The commission is stated plainly**: the
   `/hosting` page and the agent both quote
   `platform_settings.default_commission_bps` (replacing "a fair revenue
-  share, agreed per partnership"). Inbound only — no cold outreach. The
-  application itself moves into the chat in a follow-up change; until
-  then the agent sends the `/host/apply` link.
+  share, agreed per partnership"). Inbound only — no cold outreach.
+  **The application can be completed in the chat** (owner decision, same
+  date, including ID documents and IBAN) or on the web at `/host/apply`;
+  both file through `features/host-applications/lib/submit-core.ts`, so
+  review and approval are identical. Chat safeguards: the account is the
+  one behind the sender's own WhatsApp number; documents go Twilio →
+  private `kyc-documents` bucket and the model never sees them; Twilio's
+  copy is deleted and the link cleared once stored; ID number and IBAN
+  are encrypted on the draft and masked in the stored thread; filing
+  needs the applicant's reply to the consent statement actually sent.
 - **Host self-service**: hosts manage their own booking requests
   (accept / decline / complete / cancel at `/host/bookings`) and see
   earnings + payout history at `/host/earnings` (IBAN self-managed).
