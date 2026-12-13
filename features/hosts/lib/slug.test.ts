@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hostSlug } from './slug';
+import { hostBaseSlug, hostSlug } from './slug';
 
 describe('hostSlug', () => {
   it('kebab-cases a simple ASCII name', () => {
@@ -46,5 +46,27 @@ describe('hostSlug', () => {
       const once = hostSlug(input);
       expect(hostSlug(once)).toBe(once);
     }
+  });
+});
+
+describe('hostBaseSlug', () => {
+  it('never ends on a dash when the length cap lands on a separator', () => {
+    // 52 letters, then a separator at index 52: the 53-char cap would end on "-".
+    const name = `${'a'.repeat(52)} bcdef`;
+    const base = hostBaseSlug(name);
+    expect(base).toBe('a'.repeat(52));
+    expect(base.endsWith('-')).toBe(false);
+  });
+
+  it('keeps a capped slug free of edge dashes for any cut position', () => {
+    for (let n = 40; n <= 60; n++) {
+      const base = hostBaseSlug(`${'x'.repeat(n)} y z`);
+      expect(base).toMatch(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
+      expect(base.length).toBeLessThanOrEqual(53);
+    }
+  });
+
+  it('falls back to "host" for a name with no ASCII letters', () => {
+    expect(hostBaseSlug('غارميش')).toBe('host');
   });
 });

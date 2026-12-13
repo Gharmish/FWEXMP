@@ -31,7 +31,12 @@ const HOST_SUFFIX_ALPHABET = 'abcdefghijkmnopqrstuvwxyz23456789'; // no 0/1/l/o 
  * name slugifies to nothing (e.g. an Arabic-only display name).
  */
 export function hostBaseSlug(name: string): string {
-  return (hostSlug(name) || 'host').slice(0, HOST_SLUG_MAX - HOST_SUFFIX_LEN - 1);
+  // Trim again after the cap: a cut that lands on a separator would
+  // otherwise leave a trailing dash (and `--` once a suffix is added).
+  const capped = hostSlug(name)
+    .slice(0, HOST_SLUG_MAX - HOST_SUFFIX_LEN - 1)
+    .replace(/-+$/, '');
+  return capped || 'host';
 }
 
 /** Random disambiguation suffix appended to a base slug on collision. */
