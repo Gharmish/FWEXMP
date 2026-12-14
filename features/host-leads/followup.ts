@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, asc, eq, inArray, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, or } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import {
   conversations,
@@ -121,6 +121,10 @@ export async function sendLeadFollowups(
         eq(conversations.state, 'bot'),
         isNull(conversations.hostId),
         lte(conversations.lastInboundAt, new Date(now.getTime() - FIRST_FOLLOWUP_AFTER_MS)),
+        // The too-late cutoff belongs in SQL, not only in `followupDue`:
+        // filtered after the LIMIT, leads silent past it (oldest first)
+        // would fill every batch and starve the ones still due.
+        gt(conversations.lastInboundAt, new Date(now.getTime() - FOLLOWUP_TOO_LATE_MS)),
       ),
     )
     .orderBy(asc(conversations.lastInboundAt))
