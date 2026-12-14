@@ -45,6 +45,14 @@ vi.mock('@/features/conversations/inbound', () => ({
 vi.mock('@/features/support-agent/agent', () => ({ sweepPendingAgentTurns: async () => 0 }));
 vi.mock('@/features/support-agent/report', () => ({ maybeSendDailyReport: async () => false }));
 vi.mock('@/features/support/tickets', () => ({ sweepTicketSla: async () => 0 }));
+// Prospective-host upkeep (2026-12) is DB- and provider-bound and covered
+// by its own modules; same rule as the support-line sweeps above.
+vi.mock('@/features/host-leads/followup', () => ({
+  syncLeadStages: async () => 0,
+  sendLeadFollowups: async () => 0,
+  expireStaleLeads: async () => 0,
+}));
+vi.mock('@/features/host-leads/media', () => ({ sweepLeadMedia: async () => 0 }));
 
 const settleBooking = vi.fn(async () => 'success' as string);
 vi.mock('@/features/payments/settle', () => ({

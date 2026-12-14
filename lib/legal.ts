@@ -26,4 +26,12 @@
 // number on the booking device, which the product has said since
 // 2026-10-12. The instruction is how a guest reaches their money, so it
 // is a material change: bumped (2026-11 UX audit P1-5, owner-approved).
-export const CURRENT_TERMS_VERSION = '2026-11-30';
+//
+// 2026-12-12: the Privacy policy now says host identity details and
+// documents can be sent in the WhatsApp chat as well as uploaded on the
+// site, and how they are handled there (an automated assistant collects
+// the answers but cannot open documents; the messaging provider's copy
+// is deleted; ID number and IBAN are masked in the saved conversation).
+// A new way personal data is collected is a material change: bumped
+// (host recruiter, owner decision 2026-12-12).
+export const CURRENT_TERMS_VERSION = '2026-12-12';

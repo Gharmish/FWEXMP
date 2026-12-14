@@ -24,8 +24,8 @@ import { CURRENT_TERMS_VERSION } from './legal';
  *    typo — updates only the hashes; the version stays.)
  */
 const LEGAL_COPY_SHA256: Record<'en' | 'ar', string> = {
-  en: '94742564bd2ab0eacb8395716ebb190a1ac6e05445bb0ab017748c771d359853',
-  ar: 'cbbecfea20aac5a826d6007542c090108e3cac8dd99b6d0666c1f70685864e98',
+  en: 'c9d9b279c56b7e5b24ea38f921b14dd0e900adf3c84aa829a68b36459078251a',
+  ar: 'e9fb2845cc2bb946937ad434bc35f75eb1f3a5db265c91affdb9a902812afd33',
 };
 
 const MESSAGES = { en, ar } as const;

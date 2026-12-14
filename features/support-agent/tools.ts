@@ -27,7 +27,20 @@ import {
   todayInRiyadh,
 } from '@/features/bookings/lib/availability';
 import { openTicket, type TicketCategory, type TicketPriority } from '@/features/support/tickets';
+import { saveHostLead } from '@/features/host-leads/lead';
+import { saveHostLeadSchema } from '@/features/host-leads/schemas';
+import type { HostLeadSummary } from '@/features/host-leads/types';
 import { attemptIdentityChallenge } from './identity';
+import { hostOnboardingStatus } from './host-onboarding';
+import { confirmationPresent } from './confirmation';
+import {
+  APPLICATION_TOOL_NAMES,
+  HOST_APPLICATION_TOOLS,
+  START_APPLICATION_TOOL,
+  runHostApplicationTool,
+} from './tools-host-application';
+
+export { confirmationPresent };
 
 /**
  * Tools the support agent may call. Identity is never a parameter: every
@@ -57,6 +70,8 @@ export interface ToolContext {
   identityVerifiedAt?: Date | null;
   /** The guest has an email to challenge against; false ⇒ no challenge is possible. */
   guestHasEmail: boolean;
+  /** The prospective-host lead on this conversation, when one has been saved. */
+  lead?: HostLeadSummary | null;
 }
 
 /** Bank-detail writes need a recent proof, not a day-old one (AI-04). */
@@ -92,7 +107,20 @@ const TICKET_CATEGORIES: TicketCategory[] = [
 ];
 const TICKET_PRIORITIES: TicketPriority[] = ['urgent', 'high', 'normal'];
 
-const HOST_TOOL_NAMES = new Set(['list_host_bookings', 'decide_booking_request']);
+const HOST_TOOL_NAMES = new Set([
+  'list_host_bookings',
+  'decide_booking_request',
+  'host_onboarding_status',
+]);
+
+/**
+ * Recruiter tools — for someone who might become a host. Never offered
+ * to a sender who already is one: an existing host is not a prospect.
+ */
+const PROSPECT_TOOL_NAMES = new Set(['save_host_lead']);
+
+/** One page per lead, however often it is saved afterwards. */
+const HOST_LEAD_ALERT_QUIET_MS = 365 * 24 * 3_600_000;
 
 /**
  * Tools that change a booking or nominate where its refund is wired.
@@ -113,17 +141,25 @@ const WRITE_TOOL_NAMES = new Set([
  * The tool set for this sender.
  *
  * Host tools only appear for hosts. The write tools only appear once the
- * sender has passed the identity challenge, and `verify_identity` only
+ * sender has passed the identity challenge, the host-application tools
+ * only while an application is open on the conversation, and
+ * `verify_identity` only
  * appears while it is both needed and possible — so the model is never
  * offered an action it would have to be talked out of, and never asks
  * for an email it cannot check. `runTool` re-checks anyway: a tool list
  * is guidance to the model, not an authorization boundary.
  */
 export function toolsFor(
-  ctx: Pick<ToolContext, 'hostId' | 'guestId' | 'identityVerified' | 'guestHasEmail'>,
+  ctx: Pick<ToolContext, 'hostId' | 'guestId' | 'identityVerified' | 'guestHasEmail' | 'lead'>,
 ): Anthropic.Tool[] {
+  const applying = ctx.lead?.stage === 'applying';
   return TOOLS.filter((tool) => {
     if (HOST_TOOL_NAMES.has(tool.name)) return Boolean(ctx.hostId);
+    if (PROSPECT_TOOL_NAMES.has(tool.name)) return !ctx.hostId;
+    // The application tools exist only while an application is open, and
+    // the tool that opens one only while none is.
+    if (tool.name === START_APPLICATION_TOOL) return !ctx.hostId && !applying;
+    if (APPLICATION_TOOL_NAMES.has(tool.name)) return !ctx.hostId && applying;
     if (WRITE_TOOL_NAMES.has(tool.name)) return ctx.identityVerified;
     if (tool.name === 'verify_identity') {
       return Boolean(ctx.guestId) && !ctx.identityVerified && ctx.guestHasEmail;
@@ -245,6 +281,12 @@ export const TOOLS: Anthropic.Tool[] = [
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
+    name: 'host_onboarding_status',
+    description:
+      'HOSTS ONLY: what this host still has to do before guests can book them — profile photo, listings by state (draft, changes requested, in review, live), whether any live listing has bookable days — with the dashboard links for each step. Use it when a host asks what to do next, why they have no bookings, or right after they were approved. It reads only; listings, photos and dates are changed by the host in their dashboard.',
+    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'decide_booking_request',
     description:
       "HOSTS ONLY: approve or decline one of the host's PENDING booking requests. Same TWO-STEP RULE as the guest actions: first show the request (list_host_bookings), state plainly 'approve GH-… for <date>, <n> guests' (or decline) and ask the host to confirm; only when their NEXT message confirms, call this with their words in confirmation_quote. Approving lets the guest pay; declining releases the spots and tells the guest.",
@@ -262,6 +304,39 @@ export const TOOLS: Anthropic.Tool[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'save_host_lead',
+    description:
+      'PROSPECTIVE HOSTS ONLY: record someone who is interested in hosting an experience on Gharmish, so the partnerships team can see them. Call it as soon as the person has shown interest in hosting and you know at least one of: what they would host, where, their name, or whether they are an individual or a company. Call it again whenever you learn more — fields you leave out keep what was saved before. This does not submit an application and promises nothing; never tell the person they are approved or registered as a host.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The name the person gave, as they wrote it.' },
+        city: {
+          type: 'string',
+          description: 'Town or area where they would host, e.g. Abha, Tanomah, Rijal Almaa.',
+        },
+        activity: {
+          type: 'string',
+          description:
+            'What they would host, in one English sentence, e.g. "Half-day coffee farm visit with tasting".',
+        },
+        applicant_type: {
+          type: 'string',
+          enum: ['individual', 'company'],
+          description:
+            'individual = hosting in their own name; company = a registered business with a commercial registration.',
+        },
+        notes: {
+          type: 'string',
+          description:
+            'Anything else the team should know, in English: experience, licences they mentioned, questions left open. 1–3 sentences.',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  ...HOST_APPLICATION_TOOLS,
   {
     name: 'verify_identity',
     description:
@@ -323,27 +398,6 @@ function str(input: unknown, key: string): string | undefined {
   if (!input || typeof input !== 'object') return undefined;
   const value = (input as Record<string, unknown>)[key];
   return typeof value === 'string' ? value : undefined;
-}
-
-/**
- * The guest's confirming words must appear in the message that triggered
- * this turn (whitespace/case-insensitive, Arabic diacritics stripped),
- * and that message must be short enough to be an answer rather than a
- * new request. The model cannot confirm on the guest's behalf.
- */
-export function confirmationPresent(quote: string, lastInbound: string): boolean {
-  const norm = (v: string) =>
-    v
-      .normalize('NFKC')
-      .replace(/[\u064B-\u0652\u0640]/g, '')
-      .replace(/[^\p{L}\p{N}\s]/gu, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
-  const q = norm(quote);
-  const m = norm(lastInbound);
-  if (!q || q.length < 2 || !m) return false;
-  return m.includes(q) && m.length <= 200;
 }
 
 /**
@@ -411,6 +465,9 @@ const OWNERSHIP_CHECKED_TOOLS = new Set([
   'reschedule_booking',
   'submit_refund_bank_details',
   'decide_booking_request',
+  'save_application_details',
+  'attach_application_document',
+  'submit_host_application',
 ]);
 
 const HANDED_TO_HUMAN = {
@@ -494,6 +551,9 @@ export async function runTool(
     if (OWNERSHIP_CHECKED_TOOLS.has(name) && (await threadTakenOver(ctx))) {
       return { result: JSON.stringify(HANDED_TO_HUMAN) };
     }
+    // The host application has its own module; null means "not one of mine".
+    const application = await runHostApplicationTool(name, input, ctx);
+    if (application) return application;
     switch (name) {
       case 'list_my_bookings': {
         if (!ctx.guestId) {
@@ -804,6 +864,83 @@ export async function runTool(
           };
         }
         return { result: JSON.stringify(outcome) };
+      }
+      case 'host_onboarding_status': {
+        if (!ctx.hostId) return { result: JSON.stringify({ error: 'not_a_host' }) };
+        const [host] = await db
+          .select({ photoUrl: hosts.photoUrl, verificationStatus: hosts.verificationStatus })
+          .from(hosts)
+          .where(eq(hosts.id, ctx.hostId))
+          .limit(1);
+        if (!host) return { result: JSON.stringify({ error: 'not_a_host' }) };
+        const listings = await db
+          .select({
+            status: experiences.status,
+            availabilityWeekdays: experiences.availabilityWeekdays,
+          })
+          .from(experiences)
+          .where(eq(experiences.hostId, ctx.hostId));
+        return {
+          result: JSON.stringify({
+            ...hostOnboardingStatus(
+              {
+                verified: host.verificationStatus === 'verified',
+                hasPhoto: Boolean(host.photoUrl),
+                listings,
+              },
+              ctx.locale,
+            ),
+            note: 'next_steps is in order of usefulness. Give the host the one or two that matter most with their link, in plain words; do not recite the whole list. You cannot make any of these changes for them. A listing in review is with the team: never say when it will be approved.',
+          }),
+        };
+      }
+      case 'save_host_lead': {
+        if (ctx.hostId) {
+          return {
+            result: JSON.stringify({
+              error: 'already_a_host',
+              note: 'This number already belongs to a Gharmish host. Help them as a host; do not save a lead.',
+            }),
+          };
+        }
+        const parsed = saveHostLeadSchema.safeParse(input);
+        if (!parsed.success) {
+          return {
+            result: JSON.stringify({
+              error: 'invalid_input',
+              note: 'Shorten the values and call again: name and city up to 80 characters, activity up to 300, notes up to 500.',
+            }),
+          };
+        }
+        const { lead, becameQualified } = await saveHostLead(ctx.conversationId, parsed.data);
+        if (becameQualified) {
+          // Supply is the scarcest resource — the team hears about a
+          // prospect once it is worth a call. Fingerprinted per lead so
+          // later saves never page again.
+          await notifyAdmin(
+            'host_lead_new',
+            {
+              from: ctx.address,
+              name: lead.name,
+              city: lead.city,
+              activity: lead.activity,
+              conversationId: ctx.conversationId,
+            },
+            { fingerprint: `host-lead:${lead.id}`, quietWindowMs: HOST_LEAD_ALERT_QUIET_MS },
+          );
+        }
+        return {
+          result: JSON.stringify({
+            saved: true,
+            stage: lead.stage,
+            still_unknown: [
+              lead.activity ? null : 'what they would host',
+              lead.city ? null : 'where',
+              lead.identityType ? null : 'individual or company',
+              lead.name ? null : 'their name',
+            ].filter(Boolean),
+          }),
+        };
       }
       case 'open_ticket':
       case 'escalate_to_human': {

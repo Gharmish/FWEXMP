@@ -43,6 +43,7 @@ const SUBJECTS: Record<AdminAlertKind, string> = {
   config_missing: 'Production configuration is missing required secrets',
   support_daily_report: 'Daily support report',
   payment_ledger_anomaly: 'Money moved but the record did not — check before acting',
+  host_lead_new: 'New prospective host on WhatsApp',
 };
 
 /** Amounts arrive as bare integers under `…Sar` keys; label the unit. */
