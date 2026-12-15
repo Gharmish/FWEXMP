@@ -20,6 +20,8 @@ import { decryptPii } from '@/lib/pii-crypto';
  *      empty list / null — never a 401, since these helpers are
  *      called from server components and we let the layout return
  *      `notFound()` instead (cleaner UX than a thrown error page).
+ *      A database FAILURE is different: it is rethrown, never turned
+ *      into an empty list or null.
  *
  *   2. `DATABASE_URL` must be set. Stub-mode applications live in
  *      per-user-device cookies and aren't visible to anyone else,
@@ -77,8 +79,11 @@ export async function listApplicationsForAdmin(): Promise<readonly HostApplicati
       return b.createdAt.localeCompare(a.createdAt);
     });
   } catch (error) {
+    // Rethrow: empty-on-error made a database failure look like an empty
+    // queue (or a 404 on a real application); the admin error boundary
+    // owns failures (2026-09 UX audit P1-7, 2026-11 P1-8, #299).
     reportError(error, { surface: 'admin:listApplications' });
-    return [];
+    throw error;
   }
 }
 
@@ -91,8 +96,9 @@ export async function getApplicationForAdmin(id: string): Promise<HostApplicatio
     });
     return row ? rowToView(row) : null;
   } catch (error) {
+    // Rethrow — see listApplicationsForAdmin.
     reportError(error, { surface: 'admin:getApplication', applicationId: id });
-    return null;
+    throw error;
   }
 }
 
@@ -100,7 +106,7 @@ export async function getApplicationForAdmin(id: string): Promise<HostApplicatio
  * KYC documents for one application with short-lived signed URLs into
  * the private `kyc-documents` bucket (1 hour — matches a review
  * sitting, and the page mints fresh ones on every load). Empty list
- * for non-admins or stub mode; `signedUrl: null` when storage is
+ * for non-admins or stub mode (a failed read throws); `signedUrl: null` when storage is
  * unreachable so the review surface degrades instead of erroring.
  */
 export async function getApplicationDocumentsForAdmin(
@@ -143,14 +149,16 @@ export async function getApplicationDocumentsForAdmin(
       }),
     );
   } catch (error) {
+    // Rethrow — see listApplicationsForAdmin.
     reportError(error, { surface: 'admin:getApplicationDocuments', applicationId });
-    return [];
+    throw error;
   }
 }
 
 /**
  * Full audit trail for one application, newest-first. Returns an
- * empty list for non-admins, missing applications, or stub-mode.
+ * empty list for non-admins, missing applications, or stub-mode; a
+ * failed read throws.
  */
 export async function getApplicationEventsForAdmin(
   applicationId: string,
@@ -170,7 +178,8 @@ export async function getApplicationEventsForAdmin(
       createdAt: row.createdAt.toISOString(),
     }));
   } catch (error) {
+    // Rethrow — see listApplicationsForAdmin.
     reportError(error, { surface: 'admin:getApplicationEvents', applicationId });
-    return [];
+    throw error;
   }
 }

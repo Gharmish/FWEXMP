@@ -26,7 +26,7 @@ vi.mock('@/features/host-experiences/queries', () => ({
 }));
 vi.mock('@/features/bookings/lib/capacity-sql', () => ({ holdStillCounts: () => undefined }));
 
-let owned: { id: string; hostId: string } | undefined;
+let owned: { id: string; hostId: string; status?: string } | undefined;
 let bookedOnDay = 0;
 const fake = vi.hoisted(() => ({ current: null as ReturnType<typeof createDbFake> | null }));
 vi.mock('@/lib/db', () => ({
@@ -103,6 +103,16 @@ describe('setDayAvailability', () => {
       blackoutDates: [],
       stopSellDates: ['2026-10-01', '2026-10-05'],
     });
+  });
+
+  it("refuses the host's edits on an archived listing; an admin may still edit it", async () => {
+    owned = { id: EXP, hostId: 'h1', status: 'archived' };
+    await run(form('open', { date: '2026-10-01' }));
+    await run(form('stop_sell'));
+    expect(fake.current?.updates).toEqual([]);
+    who.admin = true;
+    await run(form('stop_sell'));
+    expect(fake.current?.updates).toHaveLength(1);
   });
 
   it("an admin may edit any host's calendar", async () => {

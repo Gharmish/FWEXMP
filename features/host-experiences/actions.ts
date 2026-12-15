@@ -22,13 +22,14 @@ import {
   type HostExperienceDraftInput,
 } from '@/features/listings/schemas';
 import { experienceSlugFromTitle } from '@/features/listings/lib/slug';
+import { copyTitle } from '@/features/host-experiences/lib/copy-title';
 import {
   listingReadiness,
   publishBlockers,
   type ReadinessKey,
 } from '@/features/listings/lib/readiness';
 import { getCurrentHostIdForWrite } from '@/features/host-experiences/queries';
-import { getPlatformSettings } from '@/lib/platform-settings';
+import { getPlatformSettingsStrict } from '@/lib/platform-settings';
 import { getSupabaseUserStorage } from '@/lib/supabase/server';
 import { PHOTO_BUCKET } from '@/features/listings/lib/photo';
 import { scheduleChangeBlocked } from '@/features/listings/lib/schedule-guard';
@@ -318,7 +319,9 @@ export async function createDraftExperience(
   formData: FormData,
 ): Promise<HostExperienceState> {
   const guard = await requireHostId();
-  if ('error' in guard) return guard.error;
+  // A refusal echoes the typed titles too: React resets the uncontrolled
+  // form after the action, so an un-echoed field reverts (issue #373).
+  if ('error' in guard) return { ...guard.error, values: collectValues(formData) };
 
   const parsed = newExperienceSchema.safeParse({
     titleEn: formValue(formData, 'titleEn'),
@@ -335,8 +338,17 @@ export async function createDraftExperience(
     };
   }
   const input = parsed.data;
-  // New host listings inherit the platform default commission (admin-set).
-  const { defaultCommissionBps } = await getPlatformSettings();
+  // New host listings inherit the platform default commission (admin-set),
+  // stamped on the row and copied into every booking. The STRICT read: the
+  // forgiving one degrades a failed or slow read to the code default, which
+  // would be written here for the listing's whole life.
+  let defaultCommissionBps: number;
+  try {
+    ({ defaultCommissionBps } = await getPlatformSettingsStrict());
+  } catch (error) {
+    reportError(error, { surface: 'host-experiences:create:settings' });
+    return { success: false, message: 'server', values: collectValues(formData) };
+  }
 
   let newId: string | undefined;
   for (let attempt = 0; attempt < SLUG_INSERT_MAX_RETRIES; attempt++) {
@@ -426,7 +438,9 @@ export async function updateHostExperience(
 ): Promise<HostExperienceState> {
   const experienceId = formValue(formData, 'experienceId');
   const guard = await requireOwnership(experienceId);
-  if ('error' in guard) return guard.error;
+  // A suspended host, a lapsed session or a failed ownership read must not
+  // wipe the host's typed edits (issue #373).
+  if ('error' in guard) return { ...guard.error, values: collectValues(formData) };
 
   let current: typeof experiences.$inferSelect | undefined;
   try {
@@ -801,14 +815,19 @@ export async function duplicateHostExperience(
       with: { moments: true },
     });
     if (!source) return { success: false, message: 'not_found' };
+    // Archived rows are read-only for the host (an admin takedown): the
+    // dashboard hides Duplicate, and the server must refuse it as every
+    // other host write does, or a hand-made post copies the taken-down
+    // content into a fresh draft.
+    if (source.status === 'archived') return { success: false, message: 'wrong_state' };
 
     // Suffix whichever titles are real so two near-identical drafts are
     // tellable apart in either language; an unset side stays unset.
     const copyTitleEn =
-      source.titleEn.trim() === UNSET_TEXT ? UNSET_TEXT : `${source.titleEn} (copy)`.slice(0, 120);
+      source.titleEn.trim() === UNSET_TEXT ? UNSET_TEXT : copyTitle(source.titleEn, ' (copy)', 120);
     const copyTitleAr = source.titleAr.startsWith('TODO(ar')
       ? source.titleAr
-      : `${source.titleAr} (نسخة)`.slice(0, 160);
+      : copyTitle(source.titleAr, ' (نسخة)', 160);
 
     for (let attempt = 0; attempt < SLUG_INSERT_MAX_RETRIES; attempt++) {
       const slug = experienceSlugFromTitle(copyTitleEn);

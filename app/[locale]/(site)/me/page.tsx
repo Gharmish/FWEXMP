@@ -436,13 +436,7 @@ export default async function MePage({ params }: { params: Promise<{ locale: str
                   <ExperienceCard
                     experience={experience}
                     locale={loc}
-                    actions={
-                      <WishlistButton
-                        slug={experience.slug}
-                        isSaved
-                        surface={experience.featured ? 'dark' : 'light'}
-                      />
-                    }
+                    actions={<WishlistButton slug={experience.slug} isSaved surface="light" />}
                   />
                 </StaggerItem>
               ))}

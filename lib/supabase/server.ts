@@ -78,6 +78,27 @@ export function getSupabaseServiceStorage(): SupabaseClient['storage'] | null {
 }
 
 /**
+ * Auth admin client (create and look up accounts) for TRUSTED SERVER
+ * CONTEXTS with no user session — today only the WhatsApp host
+ * application, where a Twilio-signed inbound message is the proof that
+ * the sender controls the number (features/host-leads/account.ts).
+ *
+ * Like `getSupabaseServiceStorage()` there is no user gate, so the
+ * CALLER is the entire authorization story. Never reach this from a
+ * path a visitor can call with a phone number of their choosing: it can
+ * mint an account for any number. Returns null when no service key is
+ * configured — callers must treat that as "unavailable".
+ */
+export function getSupabaseServiceAuthAdmin(): SupabaseClient['auth']['admin'] | null {
+  const serviceKey = serverEnv.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey || !clientEnv.NEXT_PUBLIC_SUPABASE_URL) return null;
+  const admin = createClient(clientEnv.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return admin.auth.admin;
+}
+
+/**
  * Storage client for writes made on behalf of a signed-in user.
  *
  * History (2026-07-03): `getSupabaseServerClient().storage` sends the

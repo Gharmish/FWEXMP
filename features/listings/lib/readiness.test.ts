@@ -16,6 +16,8 @@ const complete: ReadinessRow = {
   availabilityWeekdays: [4, 5],
   inclusions: ['Coffee'],
   inclusionsAr: ['قهوة'],
+  whatToBring: ['Water'],
+  whatToBringAr: ['ماء'],
   heroImage: 'https://x/hero.webp',
   images: ['a', 'b', 'c', 'd', 'e'],
 };
@@ -41,6 +43,8 @@ describe('listingReadiness', () => {
       availabilityWeekdays: [],
       inclusions: [],
       inclusionsAr: [],
+      whatToBring: [],
+      whatToBringAr: [],
       heroImage: null,
       images: [],
     };
@@ -88,5 +92,27 @@ describe('listingReadiness', () => {
     expect(items.find((i) => i.key === 'gallery')?.ok).toBe(false);
     expect(items.find((i) => i.key === 'timeline')?.ok).toBe(false);
     expect(publishBlockers(items)).toEqual([]);
+  });
+
+  // The "both languages" item must agree with the admin approval gate
+  // (`liveGateBlocker`): a list typed in one language only blocks go-live
+  // as `needs_english` / `needs_arabic_lists`, so it must not show ticked.
+  it.each([
+    ['inclusions in Arabic only', { inclusions: [] }],
+    ['inclusions in English only', { inclusionsAr: [] }],
+    ['what to bring in Arabic only', { whatToBring: [] }],
+    ['what to bring in English only', { whatToBringAr: [] }],
+  ])('a list with %s leaves the languages item unticked', (_label, patch) => {
+    const items = listingReadiness({ ...complete, ...patch }, 0);
+    expect(items.find((i) => i.key === 'languages')?.ok).toBe(false);
+    expect(publishBlockers(items)).toEqual([]);
+  });
+
+  it('both lists empty in both languages still counts as both languages', () => {
+    const items = listingReadiness(
+      { ...complete, inclusions: [], inclusionsAr: [], whatToBring: [], whatToBringAr: [] },
+      0,
+    );
+    expect(items.find((i) => i.key === 'languages')?.ok).toBe(true);
   });
 });

@@ -19,12 +19,13 @@ export function categoryUrlSlug(category: Category): string {
   return category.replaceAll('_', '-');
 }
 
+// Only the canonical hyphenated form resolves: the DB key spelling
+// (`women_only`) used to render the same landing under a second URL that
+// declared itself canonical (the metadata builds alternates from the
+// requested slug), a duplicate of `/women-only` for crawlers.
 export function categoryFromUrlSlug(slug: string): Category | null {
-  const key = slug.replaceAll('-', '_');
-  const match = CATEGORIES.find((c) => c.key === key);
+  const match = CATEGORIES.find((c) => categoryUrlSlug(c.key) === slug);
   return match ? match.key : null;
 }
 
-export const CATEGORY_URL_SLUGS: readonly string[] = CATEGORIES.map((c) =>
-  categoryUrlSlug(c.key),
-);
+export const CATEGORY_URL_SLUGS: readonly string[] = CATEGORIES.map((c) => categoryUrlSlug(c.key));

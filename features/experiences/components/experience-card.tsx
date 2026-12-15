@@ -1,11 +1,13 @@
 import {
   CalendarClock,
+  CalendarDays,
   Castle,
   Coffee,
   Flower2,
   Leaf,
+  MapPin,
   Mountain,
-  Sparkles,
+  Sparkle,
   Star,
   Users,
   Venus,
@@ -13,7 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
-import { Card } from '@/components/ui/card';
+import { Avatar } from '@/components/ui/avatar';
 import { durationHours, formatInteger, formatRating } from '@/lib/format';
 import { Price } from '@/components/ui/price';
 import { Link } from '@/lib/i18n';
@@ -22,61 +24,71 @@ import type { Locale } from '@/lib/i18n';
 import type { Category } from '@/lib/colors';
 import type { ExperienceSummary } from '@/features/experiences/types';
 import { toArabicText } from '@/features/experiences/lib/arabic-content';
-import { CATEGORIES } from '@/features/experiences/lib/sample-data';
 import { HoverLift } from '@/components/ui/motion';
 import { PhotoCarousel } from '@/components/ui/photo-carousel';
-import { VerifiedSeal } from '@/components/ui/verified-seal';
 
 /**
- * Presentational experience card. Restraint-first (BRIEF §3): hairline
- * border, no shadow. Featured ("Originals") uses the dark Sarat Black
- * surface with a Saffron Gold category accent. Wraps the whole card
- * in a Link to /experiences/[slug] with a 2px spring hover lift
- * (BRIEF §3 motion — disabled under prefers-reduced-motion).
+ * Presentational experience card — a 3:4 portrait photo card (owner
+ * mockups, 2026-11-30). The listing's cover photo fills the card edge to
+ * edge. Its upper half is left untouched; the lower part darkens into a
+ * neutral black fade with a light progressive blur behind the text
+ * (owner mockups, 2026-12-01 — the fade was a warm espresso tint before),
+ * so the copy stays sharp on any photo. On the fade: title, place ·
+ * duration with the rating at the row's end, a hairline, then the host
+ * (portrait + "With {name}") at the start and the price stacked over
+ * "per guest" at the end. One badge sits on the photo's top-start corner:
+ * the Gharmish Original pill on featured listings, otherwise the booking
+ * state.
+ *
+ * The photo layer is the tap target (carousel slide link, or the
+ * placeholder link when there is no photo yet); the fade, the blur and
+ * the text sit above it with pointer events off, so a tap anywhere opens
+ * the listing and a horizontal swipe anywhere pages the gallery. The text
+ * block is still a real Link for keyboard and assistive tech.
+ *
+ * Deliberate departures from BRIEF §3, all asked for with the mockups:
+ * the card carries the overlay shadow, the title and price are 600, the
+ * Original sparkle is filled, and the content inset is 20px.
  */
-
-const CATEGORY_DOT: Record<Category, string> = {
-  nature: 'bg-juniper-green',
-  heritage: 'bg-al-qatt-red',
-  food: 'bg-saffron-gold',
-  wellness: 'bg-wadi-mint',
-  adventure: 'bg-soudah-sunset',
-  family: 'bg-sarawat-blue',
-  women_only: 'bg-tihama-coral',
-};
 
 /**
- * Tonal placeholder background per category, used when an experience
- * has no `heroImage` yet (host approved but photography session not
- * shot). Stays on-brand instead of leaving an awkward grey block.
+ * The black fade, in Sarat Black. Measured on the card: clear down to 48%
+ * of the card's height, then 10% at 58%, 38% at 70%, 72% at 85% and 94%
+ * at the bottom edge — one continuous gradient, so no edge shows where
+ * the host and price row begins. These are the owner's starting numbers
+ * (44 / 55 / 68 / 84%, at 12 / 48 / 82 / 96%) moved down and lightened
+ * after the owner asked for more of the photo to show (2026-12-01).
+ *
+ * The layer is anchored to the card's bottom and is 52% of the card tall
+ * (`cqh` reads the card, a size container), which is where the stops
+ * come from: 58% of the card is 19.23% of the layer, and so on. Where the
+ * text block is too tall for that — a three-line title — the layer grows
+ * to the text plus 32px instead, so the first line of the title never
+ * sits on bare photo.
  */
-// P2-4: the pale categories (food/wellness/family/women_only) were
-// indistinguishable from white at their old low opacity — raised to the
-// -100/-200 ramp steps so the tile reads as a deliberate tonal block.
+const FADE =
+  'absolute inset-x-0 bottom-0 h-[max(52cqh,calc(100%+2rem))] bg-[linear-gradient(to_bottom,transparent,--alpha(var(--color-sarat-black)/10%)_19.23%,--alpha(var(--color-sarat-black)/38%)_42.31%,--alpha(var(--color-sarat-black)/72%)_71.15%,--alpha(var(--color-sarat-black)/94%))]';
+
+/** Badge laid over the photo's top-start corner. */
+const BADGE =
+  'pointer-events-none absolute start-5 top-5 z-10 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium rtl:text-sm';
+
+/**
+ * Tonal wash per category for a listing with no photo yet (host approved
+ * but photography session not shot): the category colour falls from the
+ * top of the espresso card, so the tile reads as deliberate and stays
+ * on-brand instead of an empty block. A white/8 base carries
+ * background-color while the category stop rides background-image, so the
+ * two layers don't collide.
+ */
 const CATEGORY_PLACEHOLDER: Record<Category, string> = {
-  nature: 'bg-juniper-green/15',
-  heritage: 'bg-al-qatt-red/15',
-  food: 'bg-saffron-gold-200',
-  wellness: 'bg-wadi-mint-200',
-  adventure: 'bg-soudah-sunset/15',
-  family: 'bg-sarawat-blue-100',
-  women_only: 'bg-tihama-coral-200',
-};
-
-/**
- * Dark-surface variant of the placeholder for featured (Originals) cards
- * — the light tints above read as a black void on the Sarat Black card.
- * A white/8 base carries background-color while the stronger category
- * stop rides background-image, so the two layers don't collide.
- */
-const CATEGORY_PLACEHOLDER_DARK: Record<Category, string> = {
-  nature: 'bg-white/8 bg-gradient-to-b from-juniper-green/40 to-transparent',
-  heritage: 'bg-white/8 bg-gradient-to-b from-al-qatt-red/40 to-transparent',
-  food: 'bg-white/8 bg-gradient-to-b from-saffron-gold/40 to-transparent',
-  wellness: 'bg-white/8 bg-gradient-to-b from-wadi-mint/40 to-transparent',
-  adventure: 'bg-white/8 bg-gradient-to-b from-soudah-sunset/40 to-transparent',
-  family: 'bg-white/8 bg-gradient-to-b from-sarawat-blue/40 to-transparent',
-  women_only: 'bg-white/8 bg-gradient-to-b from-tihama-coral/40 to-transparent',
+  nature: 'bg-white/8 bg-linear-to-b from-juniper-green/50 to-transparent',
+  heritage: 'bg-white/8 bg-linear-to-b from-al-qatt-red/50 to-transparent',
+  food: 'bg-white/8 bg-linear-to-b from-saffron-gold/50 to-transparent',
+  wellness: 'bg-white/8 bg-linear-to-b from-wadi-mint/50 to-transparent',
+  adventure: 'bg-white/8 bg-linear-to-b from-soudah-sunset/50 to-transparent',
+  family: 'bg-white/8 bg-linear-to-b from-sarawat-blue/50 to-transparent',
+  women_only: 'bg-white/8 bg-linear-to-b from-tihama-coral/50 to-transparent',
 };
 
 /**
@@ -110,6 +122,12 @@ export interface ExperienceCardProps {
    * lazy-loaded. Featured cards are always eager.
    */
   priority?: boolean;
+  /**
+   * Set where the card sits in a two-column grid (the featured rows): from
+   * `lg` up the card is square, because 3:4 on a half-page column is
+   * taller than a laptop screen.
+   */
+  wide?: boolean;
 }
 
 export async function ExperienceCard({
@@ -117,27 +135,13 @@ export async function ExperienceCard({
   locale,
   actions,
   priority = false,
+  wide = false,
 }: ExperienceCardProps) {
   const t = await getTranslations('experience');
   const tr = await getTranslations('reviews');
-  const tv = await getTranslations('verifiedBadge');
   const title = locale === 'ar' ? experience.titleAr : experience.titleEn;
-  const description = locale === 'ar' ? experience.descriptionAr : experience.descriptionEn;
   const placeName = locale === 'ar' ? toArabicText(experience.placeName) : experience.placeName;
   const hostName = locale === 'ar' ? toArabicText(experience.hostName) : experience.hostName;
-  const category = CATEGORIES.find((c) => c.key === experience.category);
-  const categoryLabel = category
-    ? locale === 'ar'
-      ? category.labelAr
-      : category.labelEn
-    : experience.category;
-
-  const muted = experience.featured ? 'text-white/70' : 'text-sarat-black-600';
-  const labelClassName = cn('text-eyebrow');
-
-  const ratingDisplay =
-    experience.ratingAverage !== null ? formatRating(experience.ratingAverage, locale) : null;
-  const ratingCountDisplay = formatInteger(experience.ratingCount, locale);
 
   // Hero-first photo set for the card carousel. `{n}` is a literal the
   // PhotoCarousel interpolates per slide, so the ICU template survives the
@@ -164,17 +168,128 @@ export async function ExperienceCard({
         ? t('durationHoursHalf', { count: wholeHours })
         : `${durationHours(experience.durationMinutes, locale)} ${t('hours')}`;
 
+  // No recurring weekday means no date can open — the one "no dates" case
+  // the summary can prove without the per-listing schedule read. The chip
+  // then says so instead of advertising a booking mode nobody can use
+  // (2026-11 UX audit P1-1). Blackouts / sold-out horizons still show the
+  // mode chip; the detail page is where those are resolved.
+  const datesSoon = experience.availabilityWeekdays.length === 0;
+
+  const ratingDisplay =
+    experience.ratingAverage !== null ? formatRating(experience.ratingAverage, locale) : null;
+  const ratingCountDisplay = formatInteger(experience.ratingCount, locale);
+
+  // Text over the photo, with the fade and blur behind it. With photos,
+  // the carousel lays this over its slides and centres its position marks
+  // on the text block's top edge, 12px above the title; without, the card
+  // lays it over the placeholder. Either way the wrapper is anchored to
+  // the card's bottom with pointer events off.
+  const overlay = (
+    <>
+      {/* Progressive blur over the photo's lower part only: a 2px pass
+          that fades in from just above the title, then a second pass
+          under the host and price. The two compound to about 4px at the
+          bottom edge. Siblings of the copy, so the text, the position
+          marks, the portrait and the price stay sharp. */}
+      <span
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 h-[44cqh] mask-t-from-60% backdrop-blur-[2px]"
+      />
+      <span
+        aria-hidden
+        className="absolute inset-x-0 bottom-0 h-[30cqh] mask-t-from-30% backdrop-blur-[3.5px]"
+      />
+      <span aria-hidden className={FADE} />
+
+      <Link
+        href={href}
+        className={cn(
+          // No ring of its own: the card-wide ring below stands in.
+          // The soft text shadow keeps the copy legible where a bright
+          // photo shows through the top of the fade.
+          'text-shadow-sarat-black/40 relative flex flex-col gap-3 p-5 text-shadow-xs focus-visible:shadow-none! focus-visible:outline-none!',
+        )}
+      >
+        <div className="flex flex-col gap-2">
+          <h3 className="font-display line-clamp-3 text-2xl leading-7 font-semibold tracking-tight text-balance">
+            {title}
+          </h3>
+          {/* Place truncates, duration and rating never do: the row is
+                    always one line, so the dot can't dangle at a line end.
+                    The rating (when the listing has reviews) sits at the
+                    row's far end, under the title's last word. */}
+          <div className="flex items-center gap-2 text-sm text-white/85 rtl:text-base">
+            <MapPin className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{placeName}</span>
+            <span aria-hidden>·</span>
+            <span className="shrink-0">{durationLabel}</span>
+            {ratingDisplay && (
+              <span
+                role="img"
+                className="ms-auto flex shrink-0 items-center gap-1 ps-1"
+                // L11: sighted users see the review count next to the
+                // star; the label carries it too. The rating is the
+                // one-decimal value shown, not the raw average (which
+                // ICU would read out as e.g. 4.667).
+                aria-label={tr('ratingLabelWithCount', {
+                  rating: ratingDisplay,
+                  count: experience.ratingCount,
+                })}
+              >
+                <Star className="text-saffron-gold size-3.5 shrink-0 fill-current" aria-hidden />
+                <span className="font-medium text-white">{ratingDisplay}</span>
+                <span>({ratingCountDisplay})</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-white/25 pt-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {/* The host's face (initials until a portrait lands) — hosts
+                      are the product. Decorative: the name follows in text. */}
+            <Avatar
+              name={hostName}
+              src={experience.hostAvatar ?? undefined}
+              size="sm"
+              className="size-6 ring-1 ring-white/40"
+              aria-hidden
+            />
+            <span className="line-clamp-2 text-sm leading-tight text-white/85 rtl:text-base rtl:leading-snug">
+              {t('withHost', { name: hostName })}
+            </span>
+          </div>
+          <p className="flex shrink-0 flex-col items-end">
+            <Price
+              amount={experience.priceSar}
+              locale={locale}
+              className="text-xl leading-tight font-semibold"
+            />
+            <span className="text-sm leading-tight text-white/75 rtl:text-base">
+              {t('perPerson')}
+            </span>
+          </p>
+        </div>
+      </Link>
+    </>
+  );
+
   return (
     <div className="relative">
       <HoverLift>
-        <Card
-          variant={experience.featured ? 'dark' : 'default'}
-          className="flex h-full flex-col overflow-hidden p-0"
+        <div
+          data-slot="card"
+          className={cn(
+            // A size container, so the fade and blur can measure the
+            // card's height (`cqh`) from inside the text overlay.
+            'group/card rounded-card bg-honey-amber-900 shadow-overlay @container-size relative isolate aspect-[3/4] w-full overflow-hidden text-white',
+            wide && 'lg:aspect-square',
+          )}
         >
-          {/* Hero carousel — 16:9 to match the canonical crop hosts frame at
-              upload. Swipe/drag through the gallery; a tap navigates to the
-              listing. Falls back to a tonal block in the category colour when
-              no photo is uploaded yet, so cards stay consistent pre-shoot. */}
+          {/* Cover photo, edge to edge. Swipe/drag through the gallery; a
+              tap navigates to the listing. Covers are mostly 4:5 with a
+              few 16:9, so the image is drawn a little wider than the card
+              and `sizes` asks for that width, not the column's. */}
           {photos.length > 0 ? (
             <PhotoCarousel
               images={photos}
@@ -182,155 +297,85 @@ export async function ExperienceCard({
               locale={locale}
               href={href}
               linkLabel={title}
-              sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
-              aspectClassName="aspect-[16/9]"
+              sizes={
+                wide
+                  ? '(min-width: 1024px) 60vw, (min-width: 640px) 60vw, 110vw'
+                  : '(min-width: 1024px) 40vw, (min-width: 640px) 60vw, 110vw'
+              }
+              aspectClassName="h-full"
+              className="absolute inset-0"
               priority={priority || experience.featured}
               copy={carouselCopy}
               // A grid of independently auto-cycling cards violates WCAG
               // 2.2.2 (no pause mechanism) — cards stay still; swiping is
               // manual.
               autoAdvanceMs={0}
+              overlay={overlay}
             />
           ) : (
-            // Same tap target as the carousel branch. aria-hidden +
-            // tabIndex -1: the text Link below carries the accessible
-            // name, so this adds no duplicate tab stop for AT.
-            <Link
-              href={href}
-              aria-hidden
-              tabIndex={-1}
-              className={cn(
-                'flex aspect-[16/9] w-full items-center justify-center',
-                experience.featured
-                  ? CATEGORY_PLACEHOLDER_DARK[experience.category]
-                  : CATEGORY_PLACEHOLDER[experience.category],
-              )}
-            >
-              <PlaceholderIcon
-                className={cn(
-                  // P2-4: larger centred glyph so the tonal tile reads as
-                  // deliberate rather than an empty/broken block.
-                  'size-12',
-                  experience.featured ? 'text-white/40' : 'text-sarat-black/25',
-                )}
-                strokeWidth={1.5}
+            <>
+              {/* Same tap target as the carousel branch. aria-hidden +
+                  tabIndex -1: the text Link in the overlay carries the
+                  accessible name, so this adds no duplicate tab stop for AT. */}
+              <Link
+                href={href}
                 aria-hidden
-              />
-            </Link>
+                tabIndex={-1}
+                className={cn('absolute inset-0', CATEGORY_PLACEHOLDER[experience.category])}
+              >
+                <span className="absolute inset-x-0 top-1/4 flex justify-center">
+                  <PlaceholderIcon
+                    className="size-12 text-white/40"
+                    strokeWidth={1.5}
+                    aria-hidden
+                  />
+                </span>
+              </Link>
+              <div className="pointer-events-none absolute inset-x-0 bottom-0">{overlay}</div>
+            </>
           )}
 
-          <Link href={href} className="flex flex-1 flex-col gap-4 p-6">
-            {/* flex-wrap + gap-y-1: three chips exceed a 375px column —
-                without wrapping the Card's overflow-hidden clips them. */}
-            <div className="flex flex-wrap items-center gap-2 gap-y-1">
-              <span
-                className={`size-2 rounded-full ${experience.featured ? 'bg-saffron-gold' : CATEGORY_DOT[experience.category]}`}
-                aria-hidden
-              />
-              <span className={labelClassName}>
-                {experience.featured ? t('originals') : categoryLabel}
-              </span>
-              {experience.bookingMode === 'instant' ? (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium',
-                    experience.featured
-                      ? 'bg-white/15 text-white'
-                      : 'bg-saffron-gold/20 text-sarat-black',
-                  )}
-                >
+          {/* One badge on the photo. It is decoration over the tap layer,
+              so pointer-events pass through to the link beneath. */}
+          {experience.featured ? (
+            <span className={cn(BADGE, 'bg-saffron-gold-50 text-sarat-black')}>
+              <Sparkle className="text-saffron-gold size-4 shrink-0 fill-current" aria-hidden />
+              {t('originals')}
+            </span>
+          ) : (
+            <span className={cn(BADGE, 'text-sarat-black bg-white/90')}>
+              {datesSoon ? (
+                <>
+                  <CalendarDays className="size-4 shrink-0" aria-hidden />
+                  {t('datesSoon')}
+                </>
+              ) : experience.bookingMode === 'instant' ? (
+                <>
                   <Zap className="size-4 shrink-0" aria-hidden />
                   {t('instant')}
-                </span>
+                </>
               ) : (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium',
-                    experience.featured
-                      ? 'bg-white/15 text-white/90'
-                      : 'bg-sarat-black/8 text-sarat-black-800',
-                  )}
-                >
+                <>
                   <CalendarClock className="size-4 shrink-0" aria-hidden />
                   {t('requestMode')}
-                </span>
+                </>
               )}
-              {experience.isNew && (
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium',
-                    experience.featured ? 'bg-white/15 text-white' : 'bg-info-surface text-info',
-                  )}
-                >
-                  <Sparkles className="size-4 shrink-0" aria-hidden />
-                  {t('newBadge')}
-                </span>
-              )}
-            </div>
+            </span>
+          )}
 
-            <div className="flex flex-col gap-2">
-              <h3 className="text-h2 text-balance">{title}</h3>
-              {/* Phones get the single-column grid — clamp so one wordy
-                  listing can't push the next card two screens away. The
-                  full text lives on the detail page. */}
-              {/* rtl:text-lg — Arabic body reads one step up (BRIEF §3). */}
-              <p className={`text-base max-sm:line-clamp-3 rtl:text-lg ${muted}`}>{description}</p>
-            </div>
-
-            {/* P3-3: host on its own line — when "place · duration" and
-                "With {host}" shared one wrapped row, a mid-line break left
-                a dangling "·" at the end of the first line. */}
-            <div className={`mt-auto flex flex-col gap-1 text-sm ${muted}`}>
-              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span>{placeName}</span>
-                <span aria-hidden>·</span>
-                <span>{durationLabel}</span>
-              </div>
-              <div className="flex items-center gap-2">
-                {t('withHost', { name: hostName })}
-                {/* Micro-seal, not the tappable lockup: the whole card is one
-                    Link, so a nested button would be invalid — the card builds
-                    the reflex, the detail page opens the door. */}
-                {experience.hostVerified && (
-                  <VerifiedSeal className="size-3.5" label={tv('lockup')} />
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-              <p className="text-base font-medium">
-                <Price amount={experience.priceSar} locale={locale} />
-                <span className={`text-sm font-normal ${muted}`}> {t('perPerson')}</span>
-              </p>
-
-              {ratingDisplay && (
-                <p
-                  role="img"
-                  className={cn('flex items-center gap-2 text-sm', muted)}
-                  // L11: sighted users see the review count next to the
-                  // stars; the aria-label omitted it.
-                  aria-label={tr('ratingLabelWithCount', {
-                    rating: experience.ratingAverage ?? 0,
-                    count: experience.ratingCount,
-                  })}
-                >
-                  <Star className="text-saffron-gold size-3.5 shrink-0 fill-current" aria-hidden />
-                  <span
-                    className={cn(
-                      'font-medium',
-                      experience.featured ? 'text-white' : 'text-sarat-black',
-                    )}
-                  >
-                    {ratingDisplay}
-                  </span>
-                  <span>({ratingCountDisplay})</span>
-                </p>
-              )}
-            </div>
-          </Link>
-        </Card>
+          {/* Keyboard focus ring for the whole card, shown when either of
+              its links takes focus. It is a stand-in element on purpose: a
+              ring drawn on the text link itself makes Chrome drop the blur
+              and fade above that link, and one on the photo link would
+              sit under the fade. Same geometry as `.focus-ring-inset`;
+              the transparent outline is what forced-colors mode shows. */}
+          <span
+            aria-hidden
+            className="rounded-card inset-ring-sarat-black/55 pointer-events-none absolute inset-0 z-20 hidden ring-4 inset-ring-2 ring-white outline-2 -outline-offset-2 outline-transparent ring-inset group-has-[a:focus-visible]/card:block"
+          />
+        </div>
       </HoverLift>
-      {actions && <div className="absolute end-4 top-4 z-20">{actions}</div>}
+      {actions && <div className="absolute end-3 top-3 z-20">{actions}</div>}
     </div>
   );
 }

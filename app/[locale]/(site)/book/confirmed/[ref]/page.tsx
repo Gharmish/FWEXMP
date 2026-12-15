@@ -950,7 +950,13 @@ export default async function BookingConfirmedPage({ params, searchParams }: Pag
                   booking.guestHasAccount
                     ? 'walletCredit.signInHintAccount'
                     : 'walletCredit.signInHintDevice',
-                )}
+                )}{' '}
+                <Link
+                  href="/sign-in?next=/me/profile"
+                  className="text-sarat-black font-medium underline underline-offset-4 transition-opacity duration-200 hover:opacity-60"
+                >
+                  {t('signInToManageCta')}
+                </Link>
               </p>
             )}
             {walletOwner && !refundsViaBankTransfer && booking.totalAmountSar > 0 && (

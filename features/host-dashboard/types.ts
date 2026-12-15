@@ -47,6 +47,11 @@ export interface HostTodayFacts {
   };
   /** Listings the reviewer sent back, for the attention card. */
   changesRequested: readonly { id: string; titleEn: string; titleAr: string }[];
+  /**
+   * Live listings with no weekday open — public, but no guest can book
+   * them. For the attention card (2026-11 UX audit P1-2).
+   */
+  liveWithoutDays: readonly { id: string; titleEn: string; titleAr: string }[];
   /** Host-initiated cancellations in the trailing 12 months. */
   cancellations12m: number;
   /** Bookings that reached confirmed-or-later in the same window — the rate's denominator. */

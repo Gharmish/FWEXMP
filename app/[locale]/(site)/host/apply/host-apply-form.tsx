@@ -19,6 +19,16 @@ import {
   isRequiredDocument,
   validateDocument,
 } from '@/features/host-applications/lib/documents';
+import {
+  isShrinkableDocument,
+  shrinkDocumentImage,
+} from '@/features/host-applications/lib/shrink-document';
+import {
+  hasSubmittedNewFile,
+  submittedDocumentBytes,
+  unmountedDocumentTypes,
+  withoutDocumentTypes,
+} from './submitted-documents';
 // P2-25: the same schema the server action validates with, so a missing
 // or malformed field is caught before the (possibly multi-MB) upload,
 // not after.
@@ -328,6 +338,26 @@ export function HostApplyForm({
     );
   }
 
+  /**
+   * Switching individual <-> company unmounts the other type's file
+   * inputs. A file input cannot be restored, so the bytes, "new file" flag
+   * and pre-upload error kept for those slots describe nothing the form
+   * will post: drop them, or a round trip back to the first type counts a
+   * file that is no longer there (#465 review, 2026-12-01).
+   */
+  function onIdentityTypeChange(next: HostIdentityType) {
+    const gone = unmountedDocumentTypes(identityType, next);
+    setIdentityType(next);
+    if (gone.length === 0) return;
+    setDocBytes((current) => withoutDocumentTypes(current, gone));
+    setFileErrors((current) => withoutDocumentTypes(current, gone));
+    setFilledDocTypes((current) => {
+      const kept = new Set(current);
+      for (const type of gone) kept.delete(type);
+      return kept;
+    });
+  }
+
   function onFileChange(type: HostDocumentType, file: File | null) {
     setDocBytes((current) => ({ ...current, [type]: file && file.size > 0 ? file.size : 0 }));
     setFileErrors((current) => {
@@ -347,6 +377,40 @@ export function HostApplyForm({
       else next.delete(type);
       return next;
     });
+  }
+
+  /**
+   * A picked PHOTO is shrunk in the browser before it counts toward the
+   * 4MB submission (2026-11 UX audit P1-6): the smaller JPEG replaces the
+   * pick inside the input itself, so the form posts it natively. A PDF,
+   * a browser without `DataTransfer`, or a failed re-encode leaves the
+   * host's own file in place — the size checks then apply as before.
+   */
+  async function onFilePicked(type: HostDocumentType, input: HTMLInputElement) {
+    const picked = input.files?.[0] ?? null;
+    if (!picked || !isShrinkableDocument(picked)) {
+      onFileChange(type, picked);
+      return;
+    }
+    const smaller = await shrinkDocumentImage(picked);
+    // The host may have switched identity type meanwhile: the input is
+    // then unmounted (it still holds its file), and onIdentityTypeChange
+    // has already dropped the slot's state, so writing it back would
+    // count a file nothing will post.
+    if (!input.isConnected) return;
+    // The host may have picked again (or cleared the field) meanwhile;
+    // that later pick runs its own pass.
+    if (input.files?.[0] !== picked) return;
+    if (smaller !== picked) {
+      try {
+        const transfer = new DataTransfer();
+        transfer.items.add(smaller);
+        input.files = transfer.files;
+      } catch {
+        // Keep the original file.
+      }
+    }
+    onFileChange(type, input.files?.[0] ?? picked);
   }
 
   /**
@@ -418,7 +482,9 @@ export function HostApplyForm({
   // submission dies before the action runs, so refuse it here with the
   // reason (2026-09 engineering audit DEPS-06).
   const [docBytes, setDocBytes] = useState<Partial<Record<HostDocumentType, number>>>({});
-  const totalDocBytes = Object.values(docBytes).reduce((sum, bytes) => sum + (bytes ?? 0), 0);
+  // Only the slots the current identity type renders are posted; a file
+  // picked before switching individual <-> company must not count.
+  const totalDocBytes = submittedDocumentBytes(docBytes, identityType);
   const documentsTooLarge = totalDocBytes > MAX_SUBMISSION_BYTES;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -597,7 +663,7 @@ export function HostApplyForm({
                     name="identityType"
                     value={value}
                     checked={checked}
-                    onChange={() => setIdentityType(value)}
+                    onChange={() => onIdentityTypeChange(value)}
                     className="sr-only"
                   />
                   {label}
@@ -811,7 +877,7 @@ export function HostApplyForm({
                   required={needsFile}
                   aria-invalid={errorCode ? 'true' : undefined}
                   aria-describedby={errorCode ? errId : undefined}
-                  onChange={(e) => onFileChange(type, e.target.files?.[0] ?? null)}
+                  onChange={(e) => void onFilePicked(type, e.currentTarget)}
                   className={cn(
                     'rounded-input border-sarat-black/20 text-sarat-black w-full border bg-white px-4 py-3 text-sm',
                     'file:me-3 file:cursor-pointer file:border-0 file:bg-transparent file:p-0 file:text-sm file:font-medium',
@@ -898,7 +964,7 @@ export function HostApplyForm({
           pending={copy.pending}
           uploading={copy.uploading}
           submit={copy.submit}
-          hasNewFiles={filledDocTypes.size > 0}
+          hasNewFiles={hasSubmittedNewFile(filledDocTypes, identityType)}
         />
       </div>
     </form>

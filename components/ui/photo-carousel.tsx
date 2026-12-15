@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { CarouselPager } from '@/components/ui/carousel-pager';
 import { formatInteger } from '@/lib/format';
 import { Link } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
@@ -50,6 +51,15 @@ export interface PhotoCarouselProps {
    * under reduced motion. Pass 0 to turn auto-advance off.
    */
   autoAdvanceMs?: number;
+  /**
+   * Content laid over the bottom of the frame (the experience card's
+   * title, host and price). It sits above the photos with pointer events
+   * off, so taps and swipes still reach the slides. When set, the position
+   * marks become a `CarouselPager` centred on the overlay's top edge — so
+   * they ride up with the overlay as its text grows — instead of the dot
+   * row along the frame's bottom.
+   */
+  overlay?: React.ReactNode;
   className?: string;
 }
 
@@ -75,6 +85,7 @@ export function PhotoCarousel({
   linkLabel,
   onSlideClick,
   autoAdvanceMs = 5000,
+  overlay,
   className,
 }: PhotoCarouselProps) {
   const reduce = useReducedMotion();
@@ -196,7 +207,12 @@ export function PhotoCarousel({
               <Link
                 href={href}
                 aria-label={linkLabel ?? label(i)}
-                className="absolute inset-0 outline-none"
+                // One tab stop per carousel, not one per photo: only the
+                // slide in view is focusable (a 12-photo card was twelve
+                // identical links — 2026-11 UX audit P1-7). Arrows/dots
+                // move between slides.
+                tabIndex={i === active ? undefined : -1}
+                className="focus-ring-inset absolute inset-0"
               />
             ) : onSlideClick ? (
               <button
@@ -206,7 +222,8 @@ export function PhotoCarousel({
                   halt(e);
                   onSlideClick(i);
                 }}
-                className="absolute inset-0 cursor-pointer outline-none"
+                tabIndex={i === active ? undefined : -1}
+                className="focus-ring-inset absolute inset-0 cursor-pointer"
               />
             ) : null}
           </div>
@@ -242,34 +259,57 @@ export function PhotoCarousel({
             </button>
           )}
 
-          <div className="absolute inset-x-0 bottom-1 z-10 flex items-center justify-center">
-            {images.map((src, i) => (
-              // 24px hit area around a 6px visual dot (WCAG 2.5.8). A full
-              // 44px strip would blanket the photo's bottom edge and steal
-              // swipe/tap-to-open gestures — same geometry trade-off as the
-              // booking calendar's day cells.
-              <button
-                key={src}
-                type="button"
-                aria-label={label(i)}
-                aria-current={i === active}
-                onClick={(e) => {
-                  halt(e);
-                  goTo(i);
-                }}
-                className="flex size-6 items-center justify-center"
-              >
-                <span
-                  aria-hidden
-                  className={cn(
-                    'ring-sarat-black/15 size-1.5 rounded-full ring-1 transition-colors duration-200',
-                    i === active ? 'bg-white' : 'bg-white/55 hover:bg-white/80',
-                  )}
-                />
-              </button>
-            ))}
-          </div>
+          {!overlay && (
+            <div className="absolute inset-x-0 bottom-1 z-10 flex items-center justify-center">
+              {images.map((src, i) => (
+                // 24px hit area around a 6px visual dot (WCAG 2.5.8). A full
+                // 44px strip would blanket the photo's bottom edge and steal
+                // swipe/tap-to-open gestures — same geometry trade-off as the
+                // booking calendar's day cells.
+                <button
+                  key={src}
+                  type="button"
+                  aria-label={label(i)}
+                  aria-current={i === active}
+                  onClick={(e) => {
+                    halt(e);
+                    goTo(i);
+                  }}
+                  className="flex size-6 items-center justify-center"
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      'ring-sarat-black/15 size-1.5 rounded-full ring-1 transition-colors duration-200',
+                      i === active ? 'bg-white' : 'bg-white/55 hover:bg-white/80',
+                    )}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </>
+      )}
+
+      {overlay && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0">
+          {/* A 12px-tall row at the overlay's top edge: the marks sit in
+              the overlay's top inset, and the taller hit areas overflow
+              the row above and below. Before the overlay in the DOM so
+              the marks come before the overlay's link in tab order; z-10
+              keeps them painted on top of it. */}
+          <CarouselPager
+            count={count}
+            active={active}
+            label={label}
+            onSelect={(i, e) => {
+              halt(e);
+              goTo(i);
+            }}
+            className="absolute inset-x-0 top-0 z-10 h-3"
+          />
+          {overlay}
+        </div>
       )}
     </div>
   );

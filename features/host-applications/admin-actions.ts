@@ -346,6 +346,7 @@ export async function rejectApplication(
           displayName: hostApplications.displayName,
           languages: hostApplications.languages,
           contactEmail: hostApplications.contactEmail,
+          contactPhone: hostApplications.contactPhone,
         });
 
       if (claimed.length === 0) {
@@ -358,6 +359,7 @@ export async function rejectApplication(
       }
       recipient = {
         contactEmail: claimed[0].contactEmail,
+        contactPhone: claimed[0].contactPhone,
         displayName: claimed[0].displayName,
         languages: claimed[0].languages,
       };

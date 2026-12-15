@@ -216,7 +216,7 @@ Every page exists at `/ar/*` and `/en/*`. Middleware detects locale on first vis
 
 ### Number, date, currency
 
-- Currency: `SAR` (Saudi Riyal). Always show as `SAR 480` in English, `480 ر.س` in Arabic — use `Intl.NumberFormat` with `currency: 'SAR'`.
+- Currency: `SAR` (Saudi Riyal). On screen, prices use the official Riyal symbol in both languages via `components/ui/price.tsx` — symbol before the number in English, after it in Arabic _(owner decision 2026-11-30; English showed the text `SAR 480` before)_. Plain-text surfaces that cannot carry the symbol (screen-reader labels, email, WhatsApp, PDF, payment-button labels) keep `SAR 480` in English and `480 ر.س` in Arabic — use `Intl.NumberFormat` with `currency: 'SAR'`.
 - Digits: **always Western/Latin (`0123456789`) in both locales — never Arabic-Indic numerals (`٠١٢٣٤٥٦٧٨٩`)**, including inside Arabic translation strings. Pass `numberingSystem: 'latn'` to every `Intl.NumberFormat`/`Intl.DateTimeFormat`. Arabic month names and ص/م meridiems stay Arabic; only the digits are Latin.
 - Dates: Gregorian by default, with optional Hijri toggle in user settings. Use `Intl.DateTimeFormat` with `ar-SA-u-ca-islamic` for Hijri. _(Status 2026-09: `lib/format.ts` renders `'islamic'` on request, but no settings toggle exists and none is scheduled — ROADMAP-05.)_
 - Phone input is INTERNATIONAL (country-code picker, default +966) — a deliberate override of the Saudi-only rule; don't revert. Display for Saudi numbers stays `+966 5X XXX XXXX`.
@@ -536,6 +536,31 @@ End user. Has:
 
 ### Marketplace policies (owner decisions, 2026-06-10)
 
+- **Host recruiting on WhatsApp** (owner decisions 2026-12-12): the
+  WhatsApp support agent also answers people who want to host. It
+  explains who can host, the documents, payouts and liability, saves
+  each prospect as a lead (`host_leads`, read at `/admin/host-leads`),
+  and never pressures, promises income, or negotiates terms — §2 "never
+  markety" still binds it. **The commission is stated plainly**: the
+  `/hosting` page and the agent both quote
+  `platform_settings.default_commission_bps` (replacing "a fair revenue
+  share, agreed per partnership"). Inbound only — no cold outreach.
+  **The application can be completed in the chat** (owner decision, same
+  date, including ID documents and IBAN) or on the web at `/host/apply`;
+  both file through `features/host-applications/lib/submit-core.ts`, so
+  review and approval are identical. Chat safeguards: the account is the
+  one behind the sender's own WhatsApp number; documents go Twilio →
+  private `kyc-documents` bucket and the model never sees them; Twilio's
+  copy is deleted and the link cleared once stored; ID number and IBAN
+  are encrypted on the draft and masked in the stored thread; filing
+  needs the applicant's reply to the consent statement actually sent.
+  **After the chat goes quiet**: at most two follow-up templates (about
+  day 2 and day 6 of silence, daytime Riyadh only, never once a person
+  has taken the thread), then nothing; a lead silent for 30 days is
+  closed and whatever it sent for an unfiled application is deleted.
+  The pipeline stage follows the application's status. A decline is now
+  sent on WhatsApp as well as email. Approved hosts can ask the agent
+  what is left to do (`host_onboarding_status`).
 - **Host self-service**: hosts manage their own booking requests
   (accept / decline / complete / cancel at `/host/bookings`) and see
   earnings + payout history at `/host/earnings` (IBAN self-managed).

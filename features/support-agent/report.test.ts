@@ -27,12 +27,20 @@ describe('renderDailyReport', () => {
         openTickets: 3,
         overdueTickets: 1,
         medianAgentSeconds: 8,
+        leadsNew: 3,
+        leadsSubmitted: 1,
+        leadsOpen: 7,
+        leadsApplying: 2,
       },
       '21 August 2026',
     );
     expect(text).toContain('Guest messages received: 12');
     expect(text).toContain('Median agent response: 8s');
     expect(html).toContain('https://gharmish.com/en/admin/support');
+    expect(text).toContain('New prospective hosts: 3');
+    expect(text).toContain('Host applications filed in the chat: 1');
+    expect(text).toContain('Prospective hosts still open: 7');
+    expect(html).toContain('https://gharmish.com/en/admin/host-leads');
   });
   it('shows a dash when no agent reply exists', () => {
     const { text } = renderDailyReport(
@@ -48,6 +56,10 @@ describe('renderDailyReport', () => {
         openTickets: 0,
         overdueTickets: 0,
         medianAgentSeconds: null,
+        leadsNew: 0,
+        leadsSubmitted: 0,
+        leadsOpen: 0,
+        leadsApplying: 0,
       },
       'x',
     );

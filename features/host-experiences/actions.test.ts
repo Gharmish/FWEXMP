@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDbFake } from '@/lib/test/db-fake';
+import { duplicateHostExperience } from './actions';
 
 /**
  * Cross-tenant guards on the host listing mutations (2026-09 engineering
@@ -12,7 +13,14 @@ vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/cache-tags', () => ({ revalidateExperienceCaches: vi.fn() }));
 vi.mock('@/lib/log', () => ({ reportError: vi.fn() }));
-vi.mock('@/lib/platform-settings', () => ({ getPlatformSettings: async () => ({}) }));
+const settings = vi.hoisted(() => ({ fail: false }));
+vi.mock('@/lib/platform-settings', () => ({
+  getPlatformSettings: async () => ({}),
+  getPlatformSettingsStrict: async () => {
+    if (settings.fail) throw new Error('settings read timed out');
+    return { defaultCommissionBps: 2000 };
+  },
+}));
 vi.mock('@/lib/supabase/server', () => ({ getSupabaseUserStorage: async () => null }));
 vi.mock('@/lib/i18n', () => ({
   redirect: (args: { href: string }) => {
@@ -35,7 +43,12 @@ vi.mock('@/lib/db', () => ({
   },
 }));
 
-import { deleteDraftExperience, pauseHostExperience, updateHostExperience } from './actions';
+import {
+  createDraftExperience,
+  deleteDraftExperience,
+  pauseHostExperience,
+  updateHostExperience,
+} from './actions';
 
 function form(experienceId: string): FormData {
   const fd = new FormData();
@@ -46,6 +59,7 @@ function form(experienceId: string): FormData {
 const initial = { success: false as const };
 
 beforeEach(() => {
+  settings.fail = false;
   env.DATABASE_URL = 'postgres://test';
   session.hostId = 'host-A';
   fake.current = createDbFake({
@@ -104,11 +118,135 @@ describe.each([
   });
 });
 
+/**
+ * A guard refusal on the listing editor must echo what the host typed:
+ * React resets the uncontrolled form after the action, so a refusal with
+ * no `values` silently reverts every field to the stored row (issue #373).
+ */
+describe('updateHostExperience refusals echo the typed values', () => {
+  function typed(experienceId: string): FormData {
+    const fd = form(experienceId);
+    fd.set('titleEn', 'Typed title');
+    fd.set('descriptionEn', 'Typed description');
+    return fd;
+  }
+
+  it.each([
+    [
+      'forbidden',
+      () => {
+        session.hostId = null;
+        ownership(true);
+      },
+      OWN,
+    ],
+    ['not_found', () => ownership(false), FOREIGN],
+    [
+      'no_db',
+      () => {
+        env.DATABASE_URL = '';
+        ownership(true);
+      },
+      OWN,
+    ],
+  ] as const)('%s keeps the typed title and description', async (message, arrange, id) => {
+    arrange();
+    const result = await updateHostExperience(initial, typed(id));
+    expect(result).toMatchObject({
+      success: false,
+      message,
+      values: { titleEn: 'Typed title', descriptionEn: 'Typed description' },
+    });
+  });
+
+  it('a forbidden new-listing draft keeps the typed title', async () => {
+    session.hostId = null;
+    const fd = new FormData();
+    fd.set('titleEn', 'Typed title');
+    fd.set('locale', 'en');
+    expect(await createDraftExperience(initial, fd)).toMatchObject({
+      message: 'forbidden',
+      values: { titleEn: 'Typed title' },
+    });
+  });
+});
+
+/**
+ * A new listing stamps the admin's default commission on the row, and
+ * every booking copies it. A failed or slow settings read must refuse the
+ * create, not stamp the code default for the listing's whole life.
+ */
+describe('createDraftExperience commission stamp', () => {
+  function titled(): FormData {
+    const fd = new FormData();
+    fd.set('titleEn', 'Typed title');
+    fd.set('category', 'adventure');
+    fd.set('locale', 'en');
+    return fd;
+  }
+
+  it('refuses with server and writes nothing when the settings read fails', async () => {
+    settings.fail = true;
+    expect(await createDraftExperience(initial, titled())).toMatchObject({
+      success: false,
+      message: 'server',
+      values: { titleEn: 'Typed title' },
+    });
+    expect(fake.current?.inserts).toHaveLength(0);
+  });
+
+  it('stamps the admin-set default commission on the new row', async () => {
+    fake.current = createDbFake({ insert: () => [{ id: OWN }] });
+    await expect(createDraftExperience(initial, titled())).rejects.toThrow(/REDIRECT/);
+    expect(fake.current?.inserts[0]).toMatchObject({ commissionBps: 2000 });
+  });
+});
+
 describe('pauseHostExperience on an owned listing', () => {
   it('gets past the guard and then refuses a draft as wrong_state (only live listings pause)', async () => {
     ownership(true);
     expect(await pauseHostExperience(initial, form(OWN))).toMatchObject({ message: 'wrong_state' });
     expect(fake.current?.updates).toHaveLength(1);
+  });
+});
+
+/**
+ * The dashboard hides Duplicate on an archived listing (an admin
+ * takedown), and every other host write refuses `archived` on the
+ * server. A hand-made post of the duplicate action must be refused too,
+ * not copy the taken-down content into a fresh draft.
+ */
+describe('duplicateHostExperience on an archived listing', () => {
+  function sourceRow(status: string) {
+    fake.current = createDbFake({
+      query: {
+        experiences: {
+          findFirst: () => ({
+            id: OWN,
+            status,
+            slug: 'x',
+            titleEn: 'Title',
+            titleAr: 'عنوان',
+            inclusions: [],
+            inclusionsAr: [],
+            whatToBring: [],
+            whatToBringAr: [],
+            availabilityWeekdays: [],
+            moments: [],
+          }),
+        },
+      },
+      insert: () => [{ id: '55555555-5555-4555-8555-555555555555' }],
+    });
+  }
+
+  it('refuses as wrong_state without inserting a copy', async () => {
+    sourceRow('archived');
+    expect(await duplicateHostExperience(initial, form(OWN))).toMatchObject({
+      success: false,
+      message: 'wrong_state',
+    });
+    expect(fake.current?.inserts).toEqual([]);
   });
 });
 
