@@ -98,6 +98,14 @@ describe('sendLeadFollowups', () => {
     expect(sendSupportTemplate).not.toHaveBeenCalled();
   });
 
+  it('leaves leads silent past the too-late cutoff out of the batch, so they cannot fill it', async () => {
+    await sendLeadFollowups(NOON_RIYADH);
+    const [query] = state.executed;
+    expect(query.sql).toContain('"conversations"."last_inbound_at" >');
+    expect(query.params).toEqual(expect.arrayContaining([daysAgo(14)]));
+    expectDriverSafe();
+  });
+
   it('claims the count, then sends the template with a per-lead, per-step dedupe key', async () => {
     state.rows = [
       { match: 'from "host_leads" inner join', rows: [candidate(3)] },
