@@ -35,4 +35,14 @@ describe('copyTitle', () => {
     const title = 'a'.repeat(112) + ' ' + 'b'.repeat(20);
     expect(copyTitle(title, ' (copy)', 120)).toBe('a'.repeat(112) + ' (copy)');
   });
+
+  it('stays within the cap in UTF-16 units, as the listing schema counts', () => {
+    // An astral emoji is one code point but two UTF-16 units.
+    const cut = copyTitle('a'.repeat(112) + '🏔️' + 'b'.repeat(10), ' (copy)', 120);
+    expect(cut.length).toBeLessThanOrEqual(120);
+    const uncut = copyTitle('🏔'.repeat(60), ' (copy)', 120);
+    expect(uncut.length).toBeLessThanOrEqual(120);
+    expect(uncut.endsWith(' (copy)')).toBe(true);
+    expect(uncut).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
 });
