@@ -544,7 +544,11 @@ export default async function ExperienceDetailPage({
   const scheduleNote =
     availableDates.length > 0 && weekdaySet.length > 0 && weekdaySet.length < 7
       ? tb('runsOn', {
-          days: new Intl.ListFormat(loc, { style: 'long', type: 'conjunction' }).format(
+          // Mapped, not the raw param: see hostLanguagesLabel.
+          days: new Intl.ListFormat(loc === 'ar' ? 'ar' : 'en', {
+            style: 'long',
+            type: 'conjunction',
+          }).format(
             [...weekdaySet]
               .sort((a, b) => a - b)
               .map((wd) =>
