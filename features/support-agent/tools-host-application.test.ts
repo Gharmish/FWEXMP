@@ -112,6 +112,8 @@ const ctx: ToolContext = {
   identityVerified: false,
   identityVerifiedAt: null,
   guestHasEmail: false,
+  // An unknown sender reads nothing but what is addressed to their number (#234).
+  bookingScope: 'contact',
   locale: 'en',
   now: new Date('2026-12-12T09:00:00Z'),
   lastInbound: 'I agree',
