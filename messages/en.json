@@ -2840,7 +2840,7 @@
           "descriptionArInvalid": "Arabic description looks off — between 10 and 5000 characters.",
           "durationShort": "Duration must be at least 30 minutes.",
           "durationLong": "Duration must be under 24 hours.",
-          "priceNegative": "Price can't be negative.",
+          "priceNegative": "Price must be at least SAR 1.",
           "priceTooHigh": "Price is unusually high — check the value.",
           "placeShort": "Place name is too short — at least 2 characters.",
           "placeLong": "Place name is too long — 120 characters max.",

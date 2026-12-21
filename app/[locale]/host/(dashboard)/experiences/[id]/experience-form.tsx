@@ -711,7 +711,7 @@ export function ExperienceForm({
               name="priceSar"
               type="number"
               inputMode="numeric"
-              min={0}
+              min={1}
               max={50000}
               placeholder="240"
               dir="ltr"
