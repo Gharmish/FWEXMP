@@ -106,6 +106,28 @@ describe('sendLeadFollowups', () => {
     expectDriverSafe();
   });
 
+  it('keeps leads not yet owed their second message out of the batch as well', async () => {
+    await sendLeadFollowups(NOON_RIYADH);
+    const [query] = state.executed;
+    expect(query.sql).toContain('"host_leads"."nudge_count" =');
+    expect(query.sql).toContain('"host_leads"."last_nudge_at" is null');
+    expect(query.sql).toContain('"host_leads"."last_nudge_at" <=');
+    // Six days of silence for the second message, three since the first.
+    expect(query.params).toEqual(expect.arrayContaining([daysAgo(6), daysAgo(3)]));
+    expectDriverSafe();
+  });
+
+  it('never follows up on a thread a person on the team has written in', async () => {
+    await sendLeadFollowups(NOON_RIYADH);
+    const [query] = state.executed;
+    expect(query.sql).toContain('not exists (select 1 from "conversation_messages"');
+    // Correlated on the outer thread, with both sides table-qualified.
+    expect(query.sql).toContain('"conversation_messages"."conversation_id" = "conversations"."id"');
+    expect(query.sql).toContain('"conversation_messages"."author" =');
+    expect(query.params).toEqual(expect.arrayContaining(['admin']));
+    expectDriverSafe();
+  });
+
   it('claims the count, then sends the template with a per-lead, per-step dedupe key', async () => {
     state.rows = [
       { match: 'from "host_leads" inner join', rows: [candidate(3)] },

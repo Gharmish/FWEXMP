@@ -12,6 +12,9 @@ export const HOST_LEAD_STAGES: readonly HostLeadStage[] = [
   'lost',
 ];
 
+/** Follow-up messages a silent lead may receive before we stop writing for good. */
+export const FOLLOWUP_MAX = 2;
+
 /** What the agent is told about the lead on this conversation. */
 export interface HostLeadSummary {
   id: string;

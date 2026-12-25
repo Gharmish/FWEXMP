@@ -332,6 +332,11 @@ export const TOOLS: Anthropic.Tool[] = [
           description:
             'Anything else the team should know, in English: experience, licences they mentioned, questions left open. 1–3 sentences.',
         },
+        not_interested: {
+          type: 'boolean',
+          description:
+            'Set true ONLY when the person says plainly that they do not want to host or asks not to be contacted about it. It stops every follow-up message. Never set it because they went quiet, asked a question, or said "later".',
+        },
       },
       additionalProperties: false,
     },
@@ -465,6 +470,9 @@ const OWNERSHIP_CHECKED_TOOLS = new Set([
   'reschedule_booking',
   'submit_refund_bank_details',
   'decide_booking_request',
+  // Opens an application and an account for the number — as much a write
+  // as the three that follow it (2026-12-25 scan).
+  'start_host_application',
   'save_application_details',
   'attach_application_document',
   'submit_host_application',
@@ -928,6 +936,16 @@ export async function runTool(
             },
             { fingerprint: `host-lead:${lead.id}`, quietWindowMs: HOST_LEAD_ALERT_QUIET_MS },
           );
+        }
+        if (parsed.data.not_interested) {
+          return {
+            result: JSON.stringify({
+              saved: true,
+              stage: lead.stage,
+              follow_ups: 'stopped',
+              note: 'Recorded. Thank them in one short sentence, say they are welcome any time, and ask nothing more about hosting.',
+            }),
+          };
         }
         return {
           result: JSON.stringify({

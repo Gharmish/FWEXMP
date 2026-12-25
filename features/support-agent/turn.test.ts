@@ -61,6 +61,8 @@ let conversationState = 'bot';
 let extensionMisses = false;
 /** Agent turns counted by the daily budget query (per conversation and global). */
 let budgetCount = 0;
+/** Stage of the conversation's host lead, as the budget check reads it past the everyday cap. */
+let leadStage: string | null = null;
 /** Bot-owned conversations the cron sweep's candidate query returns. */
 let sweepRows: Array<Record<string, unknown>> = [];
 
@@ -95,6 +97,8 @@ vi.mock('@/lib/db', () => ({
       // post-reply re-check ({ id }) and the cron sweep (address shape).
       const where = () =>
         Object.assign(Promise.resolve([{ n: budgetCount }]), {
+          // The budget check's lead read ({ stage }), past the everyday cap.
+          limit: async () => ('stage' in shape && leadStage ? [{ stage: leadStage }] : []),
           orderBy: () => ({
             limit: async () =>
               'address' in shape
@@ -159,6 +163,7 @@ beforeEach(() => {
   conversationState = 'bot';
   extensionMisses = false;
   budgetCount = 0;
+  leadStage = null;
   sweepRows = [];
   sendConversationReply.mockClear();
 });
@@ -401,6 +406,24 @@ describe('runAgentTurn re-check loop', () => {
     } finally {
       db.update = original;
     }
+  });
+});
+
+describe('runAgentTurn spend ceiling — open host application', () => {
+  it('keeps answering past the everyday cap while an application is open', async () => {
+    budgetCount = 40;
+    leadStage = 'applying';
+    setAnthropicClientForTests(textReplyClient(['Got it — next, your IBAN.']));
+    const out = await runAgentTurn(recorded, '+966500000001');
+    expect(out.outcome).toBe('replied');
+  });
+
+  it('still stops at the wider cap', async () => {
+    budgetCount = 120;
+    leadStage = 'applying';
+    setAnthropicClientForTests(textReplyClient(['should never be sent']));
+    const out = await runAgentTurn(recorded, '+966500000001');
+    expect(out.outcome).toBe('failed');
   });
 });
 

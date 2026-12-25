@@ -527,6 +527,64 @@ describe('settleBooking', () => {
     expect(sendHostPaymentReceivedEmail).not.toHaveBeenCalled();
   });
 
+  it('refunds a capture that lands after a mid-3DS cancel released the redeemed credit', async () => {
+    // The real post-cancel shape (wallet/reservation.ts): the 50 of
+    // credit went back to the wallet, so the row's total is restored to
+    // the pre-credit 530 and the reservation is 0 — while the card was
+    // still charged the 480 the checkout was prepared for. Read as an
+    // amount mismatch, that 480 sat on a cancelled booking until a human
+    // worked the alert.
+    booking = { ...booking!, status: 'cancelled', paymentStatus: 'unpaid', totalAmount: 530 };
+
+    const outcome = await settleBooking('ref-1');
+
+    expect(outcome).toBe('success');
+    // Settled AT the captured amount, in the same conditional write…
+    expect(setCalls[0]).toMatchObject({ paymentStatus: 'paid', totalAmount: 480 });
+    // …which is licensed only by the booking still being dead.
+    expect(whereColumns[0]).toEqual(
+      expect.arrayContaining(['id', 'paymentStatus', 'totalAmount', 'walletAppliedSar', 'status']),
+    );
+    expect(ledgerEvents).toEqual([
+      expect.objectContaining({ type: 'settle_succeeded', amountSar: 480 }),
+    ]);
+    // Exactly the card money goes back; the credit was already returned.
+    expect(executeRefund).toHaveBeenCalledWith('b-1', 'pay-1', 480);
+    expect(notifyAdmin).toHaveBeenCalledWith(
+      'settle_anomaly',
+      expect.objectContaining({
+        problem: 'payment captured on a cancelled booking',
+        amountSar: 480,
+      }),
+    );
+    expect(sendHostPaymentReceivedEmail).not.toHaveBeenCalled();
+  });
+
+  it('a late capture never licenses a wrong amount on a LIVE booking, a fraction or a foreign currency', async () => {
+    // Live booking, capture differs: still the anomaly, untouched row.
+    booking = { ...booking!, totalAmount: 530 };
+    expect(await settleBooking('ref-1')).toBe('anomaly');
+    expect(setCalls.some((set) => 'paymentStatus' in set)).toBe(false);
+    expect(executeRefund).not.toHaveBeenCalled();
+
+    // Dead booking, fractional capture: a human decides.
+    setCalls.length = 0;
+    findFirstCalls = 0;
+    booking = { ...booking!, status: 'cancelled' };
+    gatewayStatus.amount = '480.50';
+    expect(await settleBooking('ref-1')).toBe('anomaly');
+    expect(setCalls.some((set) => 'paymentStatus' in set)).toBe(false);
+
+    // Dead booking, whole amount, wrong currency: likewise.
+    setCalls.length = 0;
+    findFirstCalls = 0;
+    gatewayStatus.amount = '480.00';
+    gatewayStatus.currency = 'USD';
+    expect(await settleBooking('ref-1')).toBe('anomaly');
+    expect(setCalls.some((set) => 'paymentStatus' in set)).toBe(false);
+    expect(executeRefund).not.toHaveBeenCalled();
+  });
+
   it('settles a data-only 3DS capture (000.400.120) instead of failing the booking (#235)', async () => {
     // Before the fix this code read as a decline: the booking flipped to
     // `failed`, a settle_failed row was written and the guest was told the

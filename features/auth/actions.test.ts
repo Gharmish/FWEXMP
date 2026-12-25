@@ -34,6 +34,7 @@ const supa = vi.hoisted(() => ({
   signInError: null as { status?: number; code?: string; name?: string } | null,
   verifyError: null as { status?: number; code?: string } | null,
   session: { access_token: 't' } as object | null,
+  user: { id: 'user-1', app_metadata: {} } as object | null,
   calls: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -46,7 +47,10 @@ vi.mock('@/lib/supabase/server', () => ({
       verifyOtp: async (input: Record<string, unknown>) => {
         supa.calls.push({ verify: input });
         return {
-          data: { session: supa.verifyError ? null : supa.session },
+          data: {
+            session: supa.verifyError ? null : supa.session,
+            user: supa.verifyError ? null : supa.user,
+          },
           error: supa.verifyError,
         };
       },
@@ -55,6 +59,10 @@ vi.mock('@/lib/supabase/server', () => ({
       },
     },
   }),
+}));
+const scrub = vi.fn<(client: unknown, user: unknown) => Promise<string>>(async () => 'done');
+vi.mock('@/features/auth/lib/password-scrub', () => ({
+  scrubPlantedPassword: (client: unknown, user: unknown) => scrub(client, user),
 }));
 const throttle = vi.hoisted(() => ({ sendAllowed: true, verifyAllowed: true }));
 const recordSend = vi.fn(async () => undefined);
@@ -98,6 +106,7 @@ beforeEach(() => {
   throttle.verifyAllowed = true;
   recordSend.mockClear();
   recordFailure.mockClear();
+  scrub.mockClear();
 });
 
 describe('requestOtp (phone)', () => {
@@ -234,6 +243,27 @@ describe('verifyOtp', () => {
       value: PHONE,
       options: expect.objectContaining({ httpOnly: true }),
     });
+  });
+});
+
+describe('verifyOtp — planted password', () => {
+  it('retires the password after a successful verify in both branches, never after a failed one', async () => {
+    expect(await run(() => verifyOtp(idle, form({ phone: PHONE, code: '123456' })))).toMatch(
+      /^REDIRECT:/,
+    );
+    expect(scrub).toHaveBeenCalledTimes(1);
+    expect(scrub.mock.calls[0]?.[1]).toEqual({ id: 'user-1', app_metadata: {} });
+
+    expect(
+      await run(() =>
+        verifyOtp(idle, form({ method: 'email', email: 'guest@example.com', code: '123456' })),
+      ),
+    ).toMatch(/^REDIRECT:/);
+    expect(scrub).toHaveBeenCalledTimes(2);
+
+    supa.verifyError = { status: 403, code: 'otp_expired' };
+    await run(() => verifyOtp(idle, form({ phone: PHONE, code: '000000' })));
+    expect(scrub).toHaveBeenCalledTimes(2);
   });
 });
 

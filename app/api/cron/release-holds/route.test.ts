@@ -64,7 +64,19 @@ const sendBookingPaymentLapsedEmail = vi.fn(async () => undefined);
 const sendBookingPrepareReminderEmail = vi.fn(async () => undefined);
 const sendBookingDepartureReminderEmail = vi.fn(async () => undefined);
 const sendHostHoldLapsedEmail = vi.fn(async () => undefined);
+const sendBookingCompletedEmails = vi.fn(async () => undefined);
+// The second chance for notices lost before the ledger (its query and
+// behaviour are covered in passes/notice-redrive.test.ts); here only that
+// each flipping pass asks for it, for its own notice type.
+const redriveLostNotices = vi.fn<
+  (redrive: { type: string; attempted: readonly string[] }, send: unknown) => Promise<number>
+>(async () => 0);
+vi.mock('@/features/maintenance/passes/notice-redrive', () => ({
+  redriveLostNotices: (redrive: { type: string; attempted: readonly string[] }, send: unknown) =>
+    redriveLostNotices(redrive, send),
+}));
 vi.mock('@/features/bookings/lib/booking-email', () => ({
+  sendBookingCompletedEmails: (...args: unknown[]) => sendBookingCompletedEmails(...(args as [])),
   sendBookingExpiredEmail: (...args: unknown[]) => sendBookingExpiredEmail(...(args as [])),
   sendBookingPaymentLapsedEmail: (...args: unknown[]) =>
     sendBookingPaymentLapsedEmail(...(args as [])),
@@ -297,6 +309,23 @@ describe('GET /api/cron/release-holds', () => {
       expect.any(Error),
       expect.objectContaining({ surface: 'cron-expire-requests', reference: 'ref-1' }),
     );
+  });
+
+  it('gives each flipping pass a second chance at notices lost before the ledger', async () => {
+    expiredRows = [{ id: 'b1', reference: 'ref-1' }];
+    releasedRows = [{ id: 'b3', reference: 'ref-3' }];
+    completedRows = [{ id: 'b5' }];
+    redriveLostNotices.mockClear();
+    await GET(cronRequest());
+    // One re-drive per pass, for its own guest notice, never re-trying
+    // the bookings this same run just attempted.
+    expect(
+      redriveLostNotices.mock.calls.map(([redrive]) => [redrive.type, redrive.attempted]),
+    ).toEqual([
+      ['booking_expired', ['b1']],
+      ['booking_payment_lapsed', ['b3']],
+      ['booking_completed_review', ['b5']],
+    ]);
   });
 
   it('releases lapsed holds and notifies guest and host', async () => {

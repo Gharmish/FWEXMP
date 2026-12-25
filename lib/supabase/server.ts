@@ -79,9 +79,11 @@ export function getSupabaseServiceStorage(): SupabaseClient['storage'] | null {
 
 /**
  * Auth admin client (create and look up accounts) for TRUSTED SERVER
- * CONTEXTS with no user session — today only the WhatsApp host
- * application, where a Twilio-signed inbound message is the proof that
- * the sender controls the number (features/host-leads/account.ts).
+ * CONTEXTS — the WhatsApp host application, where a Twilio-signed
+ * inbound message is the proof that the sender controls the number
+ * (features/host-leads/account.ts), and the one-time password reset
+ * right after a code sign-in, which only ever touches the id of the
+ * user who just verified (features/auth/lib/password-scrub.ts).
  *
  * Like `getSupabaseServiceStorage()` there is no user gate, so the
  * CALLER is the entire authorization story. Never reach this from a

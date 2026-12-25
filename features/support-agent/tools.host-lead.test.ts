@@ -100,6 +100,16 @@ describe('save_host_lead', () => {
     expect(notifyAdmin).not.toHaveBeenCalled();
   });
 
+  it('records "not interested" and tells the model to stop asking', async () => {
+    saveHostLead.mockResolvedValue({ lead: { ...lead, stage: 'lost' }, becameQualified: false });
+    const out = await runTool('save_host_lead', { not_interested: true }, prospect);
+    expect(saveHostLead).toHaveBeenCalledWith('c-1', { not_interested: true });
+    const result = JSON.parse(out.result);
+    expect(result).toMatchObject({ saved: true, stage: 'lost', follow_ups: 'stopped' });
+    expect(result.still_unknown).toBeUndefined();
+    expect(notifyAdmin).not.toHaveBeenCalled();
+  });
+
   it('pages the team once, fingerprinted per lead, when the lead qualifies', async () => {
     saveHostLead.mockResolvedValue({ lead, becameQualified: true });
     await runTool('save_host_lead', { city: 'Tanomah' }, prospect);

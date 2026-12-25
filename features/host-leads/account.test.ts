@@ -17,9 +17,11 @@ vi.mock('@/lib/db', () => {
 
 const createUser = vi.fn();
 const listUsers = vi.fn();
+const updateUserById = vi.fn();
 let adminConfigured = true;
 vi.mock('@/lib/supabase/server', () => ({
-  getSupabaseServiceAuthAdmin: () => (adminConfigured ? { createUser, listUsers } : null),
+  getSupabaseServiceAuthAdmin: () =>
+    adminConfigured ? { createUser, listUsers, updateUserById } : null,
 }));
 
 import { findOrCreateAccountForPhone } from './account';
@@ -31,6 +33,8 @@ beforeEach(() => {
   adminConfigured = true;
   createUser.mockReset();
   listUsers.mockReset();
+  updateUserById.mockReset();
+  updateUserById.mockResolvedValue({ data: { user: {} }, error: null });
   reportError.mockClear();
 });
 
@@ -52,7 +56,13 @@ describe('findOrCreateAccountForPhone', () => {
       userId: 'user-new',
       created: true,
     });
-    expect(createUser).toHaveBeenCalledWith({ phone: PHONE, phone_confirm: true });
+    // Marked at creation: we made it, so no password was ever planted.
+    expect(createUser).toHaveBeenCalledWith({
+      phone: PHONE,
+      phone_confirm: true,
+      app_metadata: { pw_reset: expect.any(String) },
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
   });
 
   it('finds the existing account when the number is already registered', async () => {
@@ -71,6 +81,43 @@ describe('findOrCreateAccountForPhone', () => {
       userId: 'user-old',
       created: false,
     });
+    // Never proven to us: its password is retired, the phone confirmed
+    // and the account marked before anything is filed under it.
+    expect(updateUserById).toHaveBeenCalledTimes(1);
+    const [id, attrs] = updateUserById.mock.calls[0] as [string, Record<string, unknown>];
+    expect(id).toBe('user-old');
+    expect(attrs.phone_confirm).toBe(true);
+    expect(String(attrs.password).length).toBeGreaterThanOrEqual(64);
+    expect(attrs.app_metadata).toEqual({ pw_reset: expect.any(String) });
+  });
+
+  it('binds an already-secured account without touching its password', async () => {
+    createUser.mockResolvedValue({ data: { user: null }, error: { code: 'phone_exists' } });
+    listUsers.mockResolvedValue({
+      data: {
+        users: [
+          { id: 'user-old', phone: '966500000001', app_metadata: { pw_reset: '2026-12-01' } },
+        ],
+      },
+      error: null,
+    });
+    expect(await findOrCreateAccountForPhone(PHONE)).toEqual({
+      ok: true,
+      userId: 'user-old',
+      created: false,
+    });
+    expect(updateUserById).not.toHaveBeenCalled();
+  });
+
+  it('refuses to bind an account whose planted password could not be retired', async () => {
+    createUser.mockResolvedValue({ data: { user: null }, error: { code: 'phone_exists' } });
+    listUsers.mockResolvedValue({
+      data: { users: [{ id: 'user-old', phone: '966500000001' }] },
+      error: null,
+    });
+    updateUserById.mockResolvedValue({ data: { user: null }, error: { code: 'unexpected' } });
+    expect(await findOrCreateAccountForPhone(PHONE)).toEqual({ ok: false, reason: 'failed' });
+    expect(reportError).toHaveBeenCalled();
   });
 
   it('fails closed when the registered number cannot be found', async () => {

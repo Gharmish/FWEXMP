@@ -18,6 +18,8 @@ export const saveHostLeadSchema = z.object({
   activity: optionalText(300),
   applicant_type: z.enum(['individual', 'company']).optional(),
   notes: optionalText(500),
+  /** The person said, in so many words, that they do not want to host. */
+  not_interested: z.boolean().optional(),
 });
 
 export type SaveHostLeadInput = z.infer<typeof saveHostLeadSchema>;

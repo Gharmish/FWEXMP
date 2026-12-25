@@ -104,6 +104,31 @@ function paidConfirmed(over: BookingRow = {}): BookingRow {
 
 const initial = { success: false as const };
 
+/** Every column a drizzle condition tree names (cycle-safe; columns point back at their table). */
+function columnNamesIn(
+  node: unknown,
+  found: string[] = [],
+  seen = new WeakSet<object>(),
+): string[] {
+  if (!node || typeof node !== 'object') return found;
+  if (seen.has(node)) return found;
+  seen.add(node);
+  if (
+    'name' in node &&
+    typeof node.name === 'string' &&
+    'columnType' in node &&
+    typeof node.columnType === 'string'
+  ) {
+    found.push(node.name);
+    return found;
+  }
+  for (const value of Object.values(node)) {
+    if (Array.isArray(value)) value.forEach((v) => columnNamesIn(v, found, seen));
+    else if (value && typeof value === 'object') columnNamesIn(value, found, seen);
+  }
+  return found;
+}
+
 beforeEach(() => {
   actor = { adminUserId: 'admin-1' };
   booking = paidConfirmed();
@@ -165,6 +190,17 @@ describe('emergencyCancelBooking', () => {
     booking = paidConfirmed({ refundDueSar: 120 });
     expect(await emergencyCancelBooking(initial, form())).toMatchObject({ message: 'wrong_state' });
     expect(fake.current?.updates).toEqual([]);
+  });
+
+  it('re-asserts the payment state it read in the cancel write', async () => {
+    // The refund-or-release decision below the write is made on the
+    // payment state AS READ; without this predicate a settle landing in
+    // between left a paid booking cancelled with nothing returned.
+    await redirected(emergencyCancelBooking(initial, form()));
+    const columns = columnNamesIn(fake.current?.updateConditions[0]);
+    expect(columns).toEqual(
+      expect.arrayContaining(['id', 'status', 'paymentStatus', 'refundDueSar']),
+    );
   });
 
   it('loses cleanly when the conditional cancel matches no row', async () => {
