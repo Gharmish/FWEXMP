@@ -32,6 +32,7 @@ import {
   recordOtpVerifyFailure,
 } from '@/features/auth/lib/throttle';
 import { isInvalidOtpError } from '@/features/auth/lib/otp-error';
+import { scrubPlantedPassword } from '@/features/auth/lib/password-scrub';
 
 /**
  * Sign-in flow. Two server actions, one per form step.
@@ -348,6 +349,9 @@ export async function verifyOtp(
           email,
         };
       }
+      // The address is proven: retire any password planted on the
+      // account before its owner arrived (never throws, never blocks).
+      if (data.user) await scrubPlantedPassword(supabase, data.user);
     } catch (error) {
       reportError(error, { surface: 'auth:verifyOtp', email });
       return { success: false, stage: 'code', method, message: 'server', email };
@@ -431,6 +435,9 @@ export async function verifyOtp(
         phone,
       };
     }
+    // Same as the email branch: the number is proven, so a password
+    // planted on it beforehand is retired now.
+    if (data.user) await scrubPlantedPassword(supabase, data.user);
   } catch (error) {
     reportError(error, { surface: 'auth:verifyOtp', phone });
     return { success: false, stage: 'code', method, message: 'server', phone };

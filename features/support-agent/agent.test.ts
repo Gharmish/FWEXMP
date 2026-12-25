@@ -23,9 +23,12 @@ vi.mock('./tools', () => ({
 }));
 
 import {
+  confirmableInbound,
+  conversationTurnCap,
   describeLead,
   redactToolInput,
   runAgentLoop,
+  surfaceUnseenInbound,
   toMessageParams,
   toolResultOk,
 } from './agent';
@@ -292,5 +295,52 @@ describe('describeLead', () => {
     );
     const system = calls[0].system as Array<{ text: string }>;
     expect(system.at(-1)?.text).toContain('Prospective host: lead saved, stage new — where "Abha"');
+  });
+});
+
+describe('confirmableInbound', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 25, 10, minute));
+
+  it('is the latest message when it was written after everything we sent', () => {
+    expect(
+      confirmableInbound([
+        { direction: 'in', body: 'cancel my booking', createdAt: at(0) },
+        { direction: 'out', body: 'No refund applies. Confirm?', createdAt: at(1) },
+        { direction: 'in', body: 'yes cancel it', createdAt: at(2) },
+      ]),
+    ).toBe('yes cancel it');
+  });
+
+  it('is empty for a "yes" typed before the question it would seem to answer', () => {
+    // The guest wrote during the previous pass; the re-check moved the
+    // message behind the question that pass then stored.
+    const loaded = [
+      { direction: 'in' as const, body: 'cancel my booking', createdAt: at(0) },
+      { direction: 'in' as const, body: 'yes', createdAt: at(1) },
+      { direction: 'out' as const, body: 'No refund applies. Confirm?', createdAt: at(2) },
+    ];
+    const history = surfaceUnseenInbound(loaded, at(0));
+    expect(history.at(-1)).toMatchObject({ direction: 'in', body: 'yes' });
+    expect(confirmableInbound(history)).toBe('');
+  });
+
+  it('is empty when the thread ends in our own message, and falls back to order without timestamps', () => {
+    expect(confirmableInbound([])).toBe('');
+    expect(confirmableInbound([{ direction: 'out', body: 'hello', createdAt: at(0) }])).toBe('');
+    expect(
+      confirmableInbound([
+        { direction: 'out', body: 'Confirm?' },
+        { direction: 'in', body: 'yes' },
+      ]),
+    ).toBe('yes');
+  });
+});
+
+describe('conversationTurnCap', () => {
+  it('is wider only while an application is open on the conversation', () => {
+    expect(conversationTurnCap('applying')).toBe(120);
+    for (const stage of ['new', 'qualified', 'submitted', 'approved', 'lost', null, undefined]) {
+      expect(conversationTurnCap(stage)).toBe(40);
+    }
   });
 });

@@ -1,8 +1,9 @@
 import 'server-only';
 
-import { and, asc, eq, gt, inArray, isNull, lt, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lt, lte, notExists, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import {
+  conversationMessages,
   conversations,
   hostApplicationDocuments,
   hostApplications,
@@ -16,7 +17,7 @@ import { getSupabaseServiceStorage } from '@/lib/supabase/server';
 import { sendSupportTemplate } from '@/features/conversations/inbound';
 import { KYC_DOCUMENTS_BUCKET } from '@/features/host-applications/lib/documents';
 import type { HostApplicationStatus } from '@/features/host-applications/types';
-import type { HostLeadStage } from '@/features/host-leads/types';
+import { FOLLOWUP_MAX, type HostLeadStage } from '@/features/host-leads/types';
 
 /**
  * What happens to a prospective host after the chat goes quiet
@@ -34,7 +35,7 @@ import type { HostLeadStage } from '@/features/host-leads/types';
  */
 
 const DAY_MS = 24 * 3_600_000;
-export const FOLLOWUP_MAX = 2;
+export { FOLLOWUP_MAX };
 /** Silence before the first and the second message. */
 export const FIRST_FOLLOWUP_AFTER_MS = 2 * DAY_MS;
 export const SECOND_FOLLOWUP_AFTER_MS = 6 * DAY_MS;
@@ -125,6 +126,37 @@ export async function sendLeadFollowups(
         // filtered after the LIMIT, leads silent past it (oldest first)
         // would fill every batch and starve the ones still due.
         gt(conversations.lastInboundAt, new Date(now.getTime() - FOLLOWUP_TOO_LATE_MS)),
+        // So does the rest of "is it due" (2026-12-25 scan): a lead that
+        // has had its first message and is not yet owed the second is
+        // not a candidate, and enough of them, oldest first, would fill
+        // the batch the same way. `followupDue` below stays the arbiter.
+        or(
+          eq(hostLeads.nudgeCount, 0),
+          and(
+            lte(conversations.lastInboundAt, new Date(now.getTime() - SECOND_FOLLOWUP_AFTER_MS)),
+            or(
+              isNull(hostLeads.lastNudgeAt),
+              lte(hostLeads.lastNudgeAt, new Date(now.getTime() - FOLLOWUP_MIN_GAP_MS)),
+            ),
+          ),
+        ),
+        // "Nothing after a person on the team has taken the thread" has
+        // to outlive the take-over itself: a thread handed back to the
+        // agent, or closed and reopened by a later message, is `bot`
+        // again, and a template then landed on top of whatever the
+        // person and our colleague had agreed. A thread a person has
+        // written in is theirs to follow up.
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(conversationMessages)
+            .where(
+              and(
+                eq(conversationMessages.conversationId, conversations.id),
+                eq(conversationMessages.author, 'admin'),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(asc(conversations.lastInboundAt))

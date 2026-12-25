@@ -1,6 +1,6 @@
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from '@/lib/site';
 import { getExperiences } from '@/features/experiences/queries';
-import { getAllHosts } from '@/features/hosts/queries';
+import { getAllHostsOrThrow } from '@/features/hosts/queries';
 import { CATEGORIES } from '@/features/experiences/lib/sample-data';
 import { durationHours, formatSAR } from '@/lib/format';
 import { reportError } from '@/lib/log';
@@ -19,15 +19,24 @@ import { reportError } from '@/lib/log';
  */
 export async function GET(): Promise<Response> {
   // Degrade like every sibling public surface (2026-07-28 fourth audit):
-  // `getAllHosts` catches its own errors but `getExperiences` doesn't, so
-  // a pooler blip 500'd this public AI manifest while the home page and
-  // catalog stayed up. An empty section beats an error page.
+  // a pooler blip used to 500 this public AI manifest while the home page
+  // and catalog stayed up. An empty section beats an error page.
+  // Set when the catalogue read failed: the degraded file is served, but
+  // must not be cached (see the headers below).
+  let degraded = false;
   const [experiences, hosts] = await Promise.all([
     getExperiences().catch((error: unknown) => {
+      degraded = true;
       reportError(error, { surface: 'llms.txt:experiences' });
       return [] as Awaited<ReturnType<typeof getExperiences>>;
     }),
-    getAllHosts(),
+    // The strict variant, for the same reason: `getAllHosts` swallows its
+    // own error, which would hide a degraded hosts section from the flag.
+    getAllHostsOrThrow().catch((error: unknown) => {
+      degraded = true;
+      reportError(error, { surface: 'llms.txt:hosts' });
+      return [] as Awaited<ReturnType<typeof getAllHostsOrThrow>>;
+    }),
   ]);
 
   const categoryLabel = (key: string): string =>
@@ -116,8 +125,13 @@ export async function GET(): Promise<Response> {
       'Content-Type': 'text/plain; charset=utf-8',
       // Crawlers re-fetch this constantly; the catalog changes rarely. An
       // hour at the CDN keeps every LLM fetch off the pooler
-      // (2026-09 engineering audit GAPB-08).
-      'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+      // (2026-09 engineering audit GAPB-08). Never the degraded file,
+      // though: one pooler blip would otherwise tell every assistant for
+      // an hour — and, stale, for a day — that Gharmish lists nothing
+      // (2026-12-25 scan).
+      'Cache-Control': degraded
+        ? 'no-store'
+        : 'public, s-maxage=3600, stale-while-revalidate=86400',
     },
   });
 }

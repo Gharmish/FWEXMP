@@ -25,4 +25,18 @@ describe('stageAfterSave', () => {
       expect(stageAfterSave(stage, { activity: null, city: null })).toBe(stage);
     },
   );
+
+  it('closes a new or qualified lead whose owner says they are not interested', () => {
+    expect(stageAfterSave('new', { activity: null, city: null }, true)).toBe('lost');
+    expect(stageAfterSave('qualified', { activity: 'x', city: 'y' }, true)).toBe('lost');
+    // Knowing what and where never outranks the person saying no.
+    expect(stageAfterSave('new', { activity: 'x', city: 'y' }, true)).toBe('lost');
+  });
+
+  it.each(['applying', 'submitted', 'approved', 'lost'] as const)(
+    'leaves a %s lead where it is when they say so — only the follow-ups stop',
+    (stage) => {
+      expect(stageAfterSave(stage, { activity: 'x', city: 'y' }, true)).toBe(stage);
+    },
+  );
 });

@@ -328,6 +328,13 @@ describe('the application tools refuse without an open application', () => {
     );
     expect(persistApplication).not.toHaveBeenCalled();
   });
+
+  it('does not open an application, or an account, on a thread a person has taken', async () => {
+    conversationState = 'human';
+    getLeadApplication.mockResolvedValue({ ...emptyApplication, stage: 'qualified' });
+    expect((await call('start_host_application', {})).error).toBe('handed_to_human');
+    expect(findOrCreateAccountForPhone).not.toHaveBeenCalled();
+  });
 });
 
 describe('save_application_details', () => {

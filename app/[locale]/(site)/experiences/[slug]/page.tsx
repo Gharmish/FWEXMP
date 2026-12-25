@@ -68,7 +68,7 @@ import { bookingOptions } from '@/features/bookings/lib/policy';
 import { getCancellationTiers } from '@/features/bookings/lib/cancellation-policy';
 import { policyWindow } from '@/features/bookings/lib/policy-copy';
 import { vatRatePercent } from '@/features/bookings/lib/vat';
-import { getPlatformSettings } from '@/lib/platform-settings';
+import { getEnabledCategories, getPlatformSettings } from '@/lib/platform-settings';
 import { whatsappLink } from '@/lib/whatsapp';
 import { supportWhatsappE164 } from '@/lib/env';
 import { getCompletedBookingsCountForExperience } from '@/features/bookings/queries';
@@ -79,7 +79,10 @@ import { ReviewsSection } from '@/features/reviews/components/reviews-section';
 import { getReviewAggregateForExperience } from '@/features/reviews/queries';
 import { RelatedExperiences } from '@/features/experiences/components/related-experiences';
 import { CategoryLanding } from '@/features/experiences/components/category-landing';
-import { categoryFromUrlSlug } from '@/features/experiences/lib/category-landing';
+import {
+  categoryFromUrlSlug,
+  enabledCategoryFromUrlSlug,
+} from '@/features/experiences/lib/category-landing';
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button';
 import { getWishlistSet } from '@/features/wishlist/queries';
 import { PaymentMarks } from '@/components/layout/payment-marks';
@@ -114,8 +117,11 @@ export async function generateMetadata({
   const { locale, slug } = await params;
   // Category landings share this URL level (see category-landing.ts) —
   // their metadata is editorial, self-canonical, and locale-alternated.
-  const landingCategory = categoryFromUrlSlug(slug);
-  if (landingCategory) {
+  if (categoryFromUrlSlug(slug)) {
+    // A category the platform has switched off has no page (the page
+    // itself answers 404), so it gets no title either.
+    const landingCategory = enabledCategoryFromUrlSlug(slug, await getEnabledCategories());
+    if (!landingCategory) return {};
     const t = await getTranslations({ locale, namespace: 'categoryLanding' });
     const landingPath = (l: string) => `${SITE_URL}/${l}/experiences/${slug}`;
     // A dedicated ≤155-char line: the on-page intro runs 170–340 characters
@@ -206,8 +212,13 @@ export default async function ExperienceDetailPage({
   // level with listing slugs (one dynamic segment name per level); a
   // category match renders the editorial landing, anything else falls
   // through to the detail flow and its 404 semantics.
-  const landingCategory = categoryFromUrlSlug(slug);
-  if (landingCategory) {
+  if (categoryFromUrlSlug(slug)) {
+    // Switched off in admin settings → a real 404, not a landing page for
+    // something Gharmish no longer offers (2026-12-25 scan). The settings
+    // read degrades to "all enabled" on a database error, so a blip never
+    // takes these pages down.
+    const landingCategory = enabledCategoryFromUrlSlug(slug, await getEnabledCategories());
+    if (!landingCategory) notFound();
     return <CategoryLanding category={landingCategory} locale={loc} />;
   }
   const sp = await searchParams;

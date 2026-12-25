@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, lt, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { bookings, experiences, guests, hosts } from '@/db/schema';
 import { reportError } from '@/lib/log';
@@ -10,6 +10,10 @@ import { addDays } from '@/features/bookings/lib/availability';
 import { paymentCollected } from '@/features/bookings/lib/payout-sql';
 import type { PassRunner } from '@/features/maintenance/runner';
 import { REMINDER_LIMIT, COMPLETION_LIMIT } from '@/features/maintenance/runner';
+import { redriveLostNotices } from '@/features/maintenance/passes/notice-redrive';
+
+/** A completion older than this is no longer worth a late review invite. */
+const COMPLETED_NOTICE_REDRIVE_DAYS = 3;
 
 /**
  * Post-experience lifecycle: auto-complete collected bookings the day
@@ -88,6 +92,24 @@ export async function autoCompleteBookings(run: PassRunner, todayRiyadh: string)
           reportError(error, { surface: 'cron-completed-email', reference: row.reference });
         }
       }
+      // A send above that died before its ledger row was written is seen
+      // by no later run — these rows are `completed` now. Pick up the
+      // last few days' completions whose review invite never reached the
+      // ledger (bookings complete the day after their date, so the date
+      // is the window). The sender re-checks the status and dedupes.
+      await redriveLostNotices(
+        {
+          type: 'booking_completed_review',
+          recentlyFlipped: and(
+            eq(bookings.status, 'completed'),
+            lt(bookings.date, todayRiyadh),
+            gte(bookings.date, addDays(todayRiyadh, -COMPLETED_NOTICE_REDRIVE_DAYS)),
+          ),
+          channels: ['email', 'whatsapp'],
+          attempted: rows.map((row) => row.id),
+        },
+        sendBookingCompletedEmails,
+      );
       return rows;
     },
     [] as Array<{ id: string; reference: string }>,

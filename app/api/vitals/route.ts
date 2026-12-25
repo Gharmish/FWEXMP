@@ -56,6 +56,32 @@ function sameOrigin(request: Request): boolean {
   }
 }
 
+/**
+ * The body as text, or null once it is known to be larger than `max`.
+ * `request.text()` buffers whatever was sent before any limit can apply
+ * (2026-12-25 scan): a declared length is refused unread, and an
+ * undeclared (chunked) body is abandoned at the first byte past the cap.
+ */
+async function readBodyUpTo(request: Request, max: number): Promise<string | null> {
+  const declared = Number(request.headers.get('content-length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 /** Count this IP's recent beacons; below the cap, record this one and admit it. */
 async function ipUnderCap(ip: string): Promise<boolean> {
   const since = new Date(Date.now() - PER_IP.windowMs);
@@ -82,8 +108,8 @@ async function ipUnderCap(ip: string): Promise<boolean> {
  */
 export async function POST(request: Request): Promise<Response> {
   if (!sameOrigin(request)) return new Response(null, { status: 403 });
-  const text = await request.text();
-  if (Buffer.byteLength(text, 'utf8') > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+  const text = await readBodyUpTo(request, MAX_BODY_BYTES);
+  if (text === null) return new Response(null, { status: 413 });
   let json: unknown;
   try {
     json = JSON.parse(text);

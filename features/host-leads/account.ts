@@ -5,6 +5,11 @@ import { db } from '@/lib/db';
 import { hostApplications } from '@/db/schema';
 import { reportError } from '@/lib/log';
 import { getSupabaseServiceAuthAdmin } from '@/lib/supabase/server';
+import {
+  passwordAlreadyReset,
+  passwordResetMarker,
+  unguessablePassword,
+} from '@/features/auth/lib/password-scrub';
 
 /**
  * The Gharmish account behind a WhatsApp number (2026-12 host recruiter).
@@ -69,7 +74,13 @@ export async function findOrCreateAccountForPhone(phone: string): Promise<Accoun
     const admin = getSupabaseServiceAuthAdmin();
     if (!admin) return { ok: false, reason: 'unavailable' };
 
-    const created = await admin.createUser({ phone, phone_confirm: true });
+    // Created by us, so no password was ever planted: mark it up front
+    // and the first web sign-in has nothing to retire.
+    const created = await admin.createUser({
+      phone,
+      phone_confirm: true,
+      app_metadata: passwordResetMarker(),
+    });
     if (created.data.user) return { ok: true, userId: created.data.user.id, created: true };
     if (!created.error || !isPhoneTaken(created.error)) {
       reportError(created.error ?? new Error('createUser returned no user'), {
@@ -86,7 +97,28 @@ export async function findOrCreateAccountForPhone(phone: string): Promise<Accoun
         return { ok: false, reason: 'failed' };
       }
       const match = listed.data.users.find((u) => u.phone && digitsOf(u.phone) === wanted);
-      if (match) return { ok: true, userId: match.id, created: false };
+      if (match) {
+        // An account this number never proved to us may have been signed
+        // up by someone else, with a password they still hold; filing ID
+        // documents and an IBAN under it would hand them over at the
+        // owner's first sign-in (2026-12-25 scan). The inbound message is
+        // the proof of the number, so retire that password, confirm the
+        // phone and mark the account before binding — or do not bind.
+        // (An admin password change also ends the account's web sessions:
+        // a returning guest signs in again, once.)
+        if (!passwordAlreadyReset(match)) {
+          const secured = await admin.updateUserById(match.id, {
+            password: unguessablePassword(),
+            phone_confirm: true,
+            app_metadata: passwordResetMarker(),
+          });
+          if (secured.error) {
+            reportError(secured.error, { surface: 'host-leads:account:secure' });
+            return { ok: false, reason: 'failed' };
+          }
+        }
+        return { ok: true, userId: match.id, created: false };
+      }
       if (listed.data.users.length < LIST_PAGE_SIZE) break;
     }
     reportError(new Error('registered phone not found in the account list'), {
