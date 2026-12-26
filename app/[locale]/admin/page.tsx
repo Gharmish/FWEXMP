@@ -107,7 +107,9 @@ export default async function AdminIndexPage({
   // onto a poisoned pooled connection (see lib/deadline.ts) never settles at
   // all — without deadlines the render hangs forever with no error. Metrics
   // retries internally then degrades to null (the "metrics unavailable"
-  // notice); the queue and timeline degrade to empty.
+  // notice); the queue degrades to null, which renders as an explicit
+  // "couldn't load" notice — never as an empty queue; the timeline
+  // degrades to empty.
   const metrics = await getDashboardMetrics(range);
   const dashboard = await withDeadline('admin:queue', 8_000, getAdminDashboard()).catch(
     (error: unknown) => {
@@ -564,7 +566,20 @@ export default async function AdminIndexPage({
                 : t('dashboard.cronNever')}
             </p>
           )}
-          <WorkQueue items={queue} locale={loc} emptyLabel={t('dashboard.queueEmpty')} />
+          {dashboard === null ? (
+            // The queue read failed or timed out. Saying "All clear" here
+            // told the operator nothing was waiting during an outage, and
+            // the stale-cron warning above cannot fire without the read
+            // either (2026-11 UX audit P1-8). Reload re-runs the read.
+            <p
+              role="alert"
+              className="bg-error-surface text-error rounded-card px-6 py-4 text-sm font-medium"
+            >
+              {t('dashboard.queueUnavailable')}
+            </p>
+          ) : (
+            <WorkQueue items={queue} locale={loc} emptyLabel={t('dashboard.queueEmpty')} />
+          )}
         </section>
       </FadeIn>
 

@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { serverEnv, hasHyperpay } from '@/lib/env';
 import { bookings } from '@/db/schema';
@@ -334,7 +334,26 @@ export async function settleBooking(
       // it away would silently accept a capture that differs by up to
       // 0.49 SAR from what we booked.
       const reported = Number.parseFloat(status.amount ?? 'NaN');
-      if (!Number.isFinite(reported) || reported !== booking.totalAmount) {
+      // A capture that lands on a booking already dead is not "the wrong
+      // amount for what the guest owes" — nothing is owed, and the whole
+      // of it goes back. The one way it differs from the row's total is
+      // routine: cancelling mid-3DS releases redeemed credit, which
+      // restores `totalAmount` to the pre-credit figure while the card is
+      // still being charged the smaller one (wallet/reservation.ts keeps
+      // the checkout id precisely so this capture can be refunded). Read
+      // as a mismatch, that capture sat stranded on a cancelled booking
+      // until a human worked the alert (2026-12-25 scan). So the dead
+      // booking is settled AT the captured amount — written in the same
+      // conditional UPDATE below — and the dead-booking branch refunds it.
+      const lateCapture =
+        (DEAD_STATUSES as readonly string[]).includes(booking.status) &&
+        Number.isInteger(reported) &&
+        reported > 0 &&
+        reported !== booking.totalAmount &&
+        status.currency === 'SAR';
+      /** What the card actually paid: the booked total, or a late capture's own amount. */
+      const capturedSar = lateCapture ? reported : booking.totalAmount;
+      if (!lateCapture && (!Number.isFinite(reported) || reported !== booking.totalAmount)) {
         reportError(new Error('HyperPay amount mismatch'), {
           surface: 'payment-settle',
           reference,
@@ -405,6 +424,9 @@ export async function settleBooking(
               ? booking.experience.titleEn
               : booking.experience.titleAr,
             billedName: booking.guest.name,
+            // A late capture on a dead booking: the row records what the
+            // card paid, so the refund below is bounded by real money.
+            ...(lateCapture ? { totalAmount: capturedSar } : {}),
             // Settlement never advances the lifecycle status. Pay-after-
             // approval: `createCheckout` refuses anything but `confirmed`
             // bookings, so payment can't confirm a request the host never
@@ -427,6 +449,9 @@ export async function settleBooking(
               // the redeemed credit is never released.
               eq(bookings.totalAmount, booking.totalAmount),
               eq(bookings.walletAppliedSar, booking.walletAppliedSar),
+              // The captured-amount write is licensed only by the booking
+              // being dead — re-asserted here, in the same statement.
+              lateCapture ? inArray(bookings.status, [...DEAD_STATUSES]) : undefined,
             ),
           )
           // The status comes back from the SAME write (issue #25): a cancel
@@ -446,7 +471,7 @@ export async function settleBooking(
                 {
                   bookingId: booking.id,
                   type: 'settle_succeeded',
-                  amountSar: booking.totalAmount,
+                  amountSar: capturedSar,
                   gatewayId: status.id,
                   // `RECOVERED:` marks a capture settled from the
                   // transaction report after its checkout session had
@@ -472,7 +497,7 @@ export async function settleBooking(
           {
             reference,
             bookingId: booking.id,
-            amountSar: booking.totalAmount,
+            amountSar: capturedSar,
             gatewayId: status.id,
             problem: 'booking flipped to paid but the settle_succeeded ledger row was not written',
             action:
@@ -504,7 +529,7 @@ export async function settleBooking(
         reportError(new Error('booking amounts changed during settle'), {
           surface: 'payment-settle',
           reference,
-          capturedSar: booking.totalAmount,
+          capturedSar,
         });
         await recordSettleAnomaly(
           booking.id,
@@ -512,7 +537,7 @@ export async function settleBooking(
           {
             problem: 'amounts changed while settling (promo/credit race)',
             reference,
-            capturedSar: booking.totalAmount,
+            capturedSar,
           },
         );
         return 'anomaly';
@@ -530,7 +555,7 @@ export async function settleBooking(
       if ((DEAD_STATUSES as readonly string[]).includes(flippedStatus)) {
         // Full paid base: the card capture plus any redeemed credit —
         // executeRefund's auto rails return each leg down its own rail.
-        const paidBaseSar = booking.totalAmount + booking.walletAppliedSar;
+        const paidBaseSar = capturedSar + booking.walletAppliedSar;
         const refund = await executeRefund(booking.id, status.id, paidBaseSar);
         await notifyAdmin('settle_anomaly', {
           problem: `payment captured on a ${flippedStatus} booking`,

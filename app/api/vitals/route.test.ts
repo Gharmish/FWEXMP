@@ -97,6 +97,54 @@ describe('POST /api/vitals', () => {
     expect((await post('x'.repeat(3000))).status).toBe(413);
   });
 
+  it('refuses a declared oversize without reading the body at all', async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const res = await POST(
+      new Request('http://localhost/api/vitals', {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          origin: 'http://localhost',
+          'sec-fetch-site': 'same-origin',
+          'content-length': '5000000',
+        },
+        body,
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(res.status).toBe(413);
+    // The stream primes at most its first chunk; the handler asked for none.
+    expect(pulled).toBeLessThanOrEqual(1);
+  });
+
+  it('stops reading an undeclared (chunked) body at the first byte past the cap', async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 1000) controller.close();
+        else controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const res = await POST(
+      new Request('http://localhost/api/vitals', {
+        method: 'POST',
+        headers: { host: 'localhost', origin: 'http://localhost', 'sec-fetch-site': 'same-origin' },
+        body,
+        duplex: 'half',
+      } as RequestInit),
+    );
+    expect(res.status).toBe(413);
+    // 2 KiB cap, 1 KiB chunks: abandoned after a handful, not after 1000.
+    expect(pulled).toBeLessThan(10);
+  });
+
   it('is a silent 204 without a database', async () => {
     env.DATABASE_URL = '';
     expect((await post(valid)).status).toBe(204);

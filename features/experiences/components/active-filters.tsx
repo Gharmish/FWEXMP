@@ -4,7 +4,9 @@ import { X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { RiyalSymbol } from '@/components/ui/riyal-symbol';
+import { toArabicText } from '@/features/experiences/lib/arabic-content';
 import type { ExperienceCriteria } from '@/features/experiences/lib/search';
+import { priceBucketAriaLabel } from '@/features/experiences/lib/price-bucket-label';
 
 interface ActiveFiltersProps {
   criteria: ExperienceCriteria;
@@ -41,19 +43,14 @@ export function ActiveFilters({ criteria, cities, onRemove }: ActiveFiltersProps
     const bucketText = t(`price.${criteria.priceBucket}`);
     tokens.push({
       key: 'price',
-      // English prices render the ISO code (Price's treatment), Arabic the
-      // official glyph — the token must use the same mark as the cards.
-      label:
-        locale === 'ar' ? (
-          <>
-            <RiyalSymbol className="h-[0.85em] align-[-0.05em]" /> {bucketText}
-          </>
-        ) : (
-          <>
-            <span className="text-[0.72em] font-medium tracking-[0.02em]">SAR</span> {bucketText}
-          </>
-        ),
-      ariaLabel: locale === 'ar' ? `${bucketText} ر.س` : `SAR ${bucketText}`,
+      // Both languages use the official glyph (Price's treatment) — the
+      // token must use the same mark as the cards.
+      label: (
+        <>
+          <RiyalSymbol className="h-[0.85em] align-[-0.05em]" /> {bucketText}
+        </>
+      ),
+      ariaLabel: priceBucketAriaLabel(bucketText, locale),
       patch: { priceBucket: null },
     });
   }
@@ -80,7 +77,10 @@ export function ActiveFilters({ criteria, cities, onRemove }: ActiveFiltersProps
   }
   if (criteria.city) {
     const display = cities.find((c) => c.toLowerCase() === criteria.city) ?? criteria.city;
-    tokens.push({ key: 'city', label: display, patch: { city: '' } });
+    // The city column is English; the cards and confirmation page already
+    // localize it, so the token must too (nightly bug hunt 2026-11-12).
+    const label = locale === 'ar' ? toArabicText(display) : display;
+    tokens.push({ key: 'city', label, patch: { city: '' } });
   }
 
   if (tokens.length === 0) return null;

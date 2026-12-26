@@ -9,6 +9,8 @@ import { Pill } from '@/components/ui/pill';
 import { RiyalSymbol } from '@/components/ui/riyal-symbol';
 import { cn } from '@/lib/utils';
 import { GuestStepper } from '@/features/experiences/components/guest-stepper';
+import { toArabicText } from '@/features/experiences/lib/arabic-content';
+import { priceBucketAriaLabel } from '@/features/experiences/lib/price-bucket-label';
 import {
   DAY_PRESETS,
   DURATION_BUCKETS,
@@ -94,17 +96,15 @@ function FilterSheetBody({
             <Pill
               key={bucket}
               selected={draft.priceBucket === bucket}
+              // The glyph is aria-hidden: speak the currency from the label.
+              aria-label={priceBucketAriaLabel(t(`price.${bucket}`), locale)}
               onClick={() =>
                 setDraft((d) => ({ ...d, priceBucket: d.priceBucket === bucket ? null : bucket }))
               }
             >
-              {/* English prices render the ISO code (Price's treatment),
-                  Arabic the official glyph — pills must use the same mark. */}
-              {locale === 'ar' ? (
-                <RiyalSymbol className="h-[0.85em] align-[-0.05em]" />
-              ) : (
-                <span className="text-[0.72em] font-medium tracking-[0.02em]">SAR</span>
-              )}
+              {/* Both languages use the official glyph (Price's treatment) —
+                  pills must use the same mark as the cards. */}
+              <RiyalSymbol className="h-[0.85em] align-[-0.05em]" />
               {t(`price.${bucket}`)}
             </Pill>
           ))}
@@ -176,7 +176,7 @@ function FilterSheetBody({
                   selected={draft.city === value}
                   onClick={() => setDraft((d) => ({ ...d, city: d.city === value ? '' : value }))}
                 >
-                  {city}
+                  {locale === 'ar' ? toArabicText(city) : city}
                 </Pill>
               );
             })}

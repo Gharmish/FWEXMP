@@ -9,6 +9,7 @@ import { reportError } from '@/lib/log';
 import { STUB_SESSION_COOKIE, parseStubSessionCookie } from '@/features/auth/lib/stub-session';
 import { resolveIsAdmin } from '@/features/auth/lib/admin-roles';
 import { NO_MFA, readAdminMfaState } from '@/features/auth/lib/admin-mfa';
+import { isPasswordSession } from '@/features/auth/lib/session-trust';
 import type { AuthUser, Session } from '@/features/auth/types';
 
 /**
@@ -34,6 +35,20 @@ export const getSession = cache(async (): Promise<Session | null> => {
       const supabase = await getSupabaseServerClient();
       const { data, error } = await supabase.auth.getUser();
       if (error || !data.user) return null;
+      // Only one-time-code sessions are ours. Supabase Auth will also open
+      // a session for a password, and anyone holding the public key can
+      // plant one on a number or address before its owner ever signs in
+      // (2026-12-25 scan) — so a password session is refused outright.
+      // `getSession()` only reads the cookie; the token it returns is the
+      // one `getUser()` just had the auth server accept.
+      const { data: current } = await supabase.auth.getSession();
+      if (isPasswordSession(current.session?.access_token)) {
+        reportError(new Error('password-method session refused'), {
+          surface: 'auth:getSession:password',
+          userId: data.user.id,
+        });
+        return null;
+      }
       const phone = data.user.phone ? `+${data.user.phone.replace(/^\+/, '')}` : '';
       // Roles resolve here, once per request, so `isAdminUser()` can stay
       // synchronous at all 61 call sites (see AuthUser.isAdmin). Only

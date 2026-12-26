@@ -6,7 +6,13 @@ import { hasEmail, serverEnv } from '@/lib/env';
 import { sendEmail } from '@/lib/email';
 import { SITE_URL } from '@/lib/site';
 import { reportError } from '@/lib/log';
-import { adminAlerts, conversationMessages, conversations, supportTickets } from '@/db/schema';
+import {
+  adminAlerts,
+  conversationMessages,
+  conversations,
+  hostLeads,
+  supportTickets,
+} from '@/db/schema';
 
 /**
  * Daily support-line report (phase 4): one email at ~06:00 Riyadh with
@@ -31,12 +37,17 @@ export interface DailyReportStats {
   openTickets: number;
   overdueTickets: number;
   medianAgentSeconds: number | null;
+  /** Prospective hosts (2026-12 host recruiter): the day's movement and the open pipeline. */
+  leadsNew: number;
+  leadsSubmitted: number;
+  leadsOpen: number;
+  leadsApplying: number;
 }
 
 export async function collectDailyStats(now: Date): Promise<DailyReportStats> {
   const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const count = sql<number>`count(*)::int`;
-  const [[msgs], [convs], [handoffs], [opened], [resolved], [open], [overdue], [latency]] =
+  const [[msgs], [convs], [handoffs], [opened], [resolved], [open], [overdue], [leads], [latency]] =
     await Promise.all([
       db
         .select({
@@ -62,6 +73,16 @@ export async function collectDailyStats(now: Date): Promise<DailyReportStats> {
         .select({ n: count })
         .from(supportTickets)
         .where(and(ne(supportTickets.status, 'resolved'), lt(supportTickets.slaDueAt, now))),
+      // Single-table selection, and the Date goes in as an ISO string for
+      // the same reason as the median query below.
+      db
+        .select({
+          created: sql<number>`count(*) filter (where ${hostLeads.createdAt} >= ${since.toISOString()}::timestamptz)::int`,
+          submitted: sql<number>`count(*) filter (where ${hostLeads.termsAcceptedAt} >= ${since.toISOString()}::timestamptz)::int`,
+          open: sql<number>`count(*) filter (where ${hostLeads.stage} in ('qualified', 'applying'))::int`,
+          applying: sql<number>`count(*) filter (where ${hostLeads.stage} = 'applying')::int`,
+        })
+        .from(hostLeads),
       // Raw sql`` params get no column encoder: pass the ISO string, never the
       // Date (postgres-js ERR_INVALID_ARG_TYPE — the 2026-09-13 cron failures;
       // this query is one arm of the Promise.all, so it sank the whole report).
@@ -91,6 +112,10 @@ export async function collectDailyStats(now: Date): Promise<DailyReportStats> {
     openTickets: open?.n ?? 0,
     overdueTickets: overdue?.n ?? 0,
     medianAgentSeconds: medianRow?.median == null ? null : Math.round(Number(medianRow.median)),
+    leadsNew: leads?.created ?? 0,
+    leadsSubmitted: leads?.submitted ?? 0,
+    leadsOpen: leads?.open ?? 0,
+    leadsApplying: leads?.applying ?? 0,
   };
 }
 
@@ -113,14 +138,20 @@ export function renderDailyReport(
     ['Tickets resolved', String(stats.ticketsResolved)],
     ['Tickets still open', String(stats.openTickets)],
     ['…of which past SLA', String(stats.overdueTickets)],
+    ['New prospective hosts', String(stats.leadsNew)],
+    ['Host applications filed in the chat', String(stats.leadsSubmitted)],
+    ['Prospective hosts still open', String(stats.leadsOpen)],
+    ['…of which mid-application', String(stats.leadsApplying)],
   ];
   const url = `${SITE_URL}/en/admin/support`;
+  const leadsUrl = `${SITE_URL}/en/admin/host-leads`;
   const text = [
     `Gharmish support line — ${dateLabel}`,
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
     url,
+    leadsUrl,
   ].join('\n');
   const html = [
     `<p><strong>Gharmish support line — ${dateLabel}</strong></p>`,
@@ -129,7 +160,7 @@ export function renderDailyReport(
       ([k, v]) => `<tr><td>${k}</td><td style="text-align:right"><strong>${v}</strong></td></tr>`,
     ),
     '</table>',
-    `<p><a href="${url}">Open the support inbox</a></p>`,
+    `<p><a href="${url}">Open the support inbox</a> · <a href="${leadsUrl}">Prospective hosts</a></p>`,
   ].join('');
   return { text, html };
 }

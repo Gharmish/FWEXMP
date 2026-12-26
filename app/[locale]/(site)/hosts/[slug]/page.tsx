@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ArrowLeft, Star } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
-import { Link, permanentRedirect, ogLocaleFor } from '@/lib/i18n';
+import { Link, permanentRedirect, ogAlternateLocaleFor, ogLocaleFor } from '@/lib/i18n';
 import { routing, type Locale } from '@/lib/i18n';
 import { SITE_URL } from '@/lib/site';
 import { clampDescription } from '@/lib/meta-description';
@@ -16,6 +16,7 @@ import { ExperienceCard } from '@/features/experiences/components/experience-car
 import { HostReviews } from '@/features/reviews/components/host-reviews';
 import { VerifiedBadge } from '@/features/hosts/components/verified-badge';
 import { toArabicText } from '@/features/experiences/lib/arabic-content';
+import { isOrganizationName } from '@/features/hosts/lib/organization-name';
 import { pickLocalized } from '@/lib/ar-placeholder';
 import {
   getExperiencesByHostSlug,
@@ -70,6 +71,7 @@ export async function generateMetadata({
       url,
       type: 'profile',
       locale: ogLocaleFor(locale),
+      alternateLocale: ogAlternateLocaleFor(locale),
       images: [{ url: `${url}/opengraph-image`, width: 1200, height: 630 }],
     },
     twitter: {
@@ -150,11 +152,9 @@ export default async function HostProfilePage({
 
   const url = `${SITE_URL}/${loc}/hosts/${slug}`;
 
-  // schema.org Person/Organization picked by host type heuristic — a
-  // Co.-style name is treated as an Organization, individuals as Person.
-  // This isn't perfect; once db/schema.ts distinguishes individual vs
-  // company hosts, this picks itself.
-  const isOrganization = /\b(co\.?|company|llc|ltd|inc|الشركة|شركة)\b/i.test(host.name);
+  // schema.org Person/Organization picked by a host-name heuristic (see
+  // isOrganizationName): a Co.-style or شركة name is an Organization.
+  const isOrganization = isOrganizationName(host.name);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -300,7 +300,7 @@ export default async function HostProfilePage({
                     <WishlistButton
                       slug={experience.slug}
                       isSaved={savedSlugs.has(experience.slug)}
-                      surface={experience.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />

@@ -492,6 +492,13 @@ export async function emergencyCancelBooking(
           and(
             eq(bookings.id, bookingId),
             eq(bookings.status, booking.status),
+            // Everything below branches on the payment state AS READ
+            // (credit the paid base, or only release a reservation). A
+            // settle landing between the read and this write would leave
+            // a now-paid booking cancelled with nothing returned — so
+            // the write loses instead, as in cancel-core (MONEY-01), and
+            // the admin retries against the paid row (2026-12-25 scan).
+            eq(bookings.paymentStatus, booking.paymentStatus),
             isNull(bookings.refundDueSar),
           ),
         )

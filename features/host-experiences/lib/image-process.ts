@@ -70,7 +70,7 @@ export interface PixelArea {
 }
 
 /** Read a picked File into a data URL to feed the cropper's `image` prop. */
-function readFileAsDataUrl(file: File): Promise<string> {
+export function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener('load', () => resolve(reader.result as string));
@@ -79,7 +79,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.addEventListener('load', () => resolve(img));
@@ -88,7 +88,11 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob> {
+export function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality: number,
+): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => (blob ? resolve(blob) : reject(new Error('encode failed'))),
@@ -126,7 +130,7 @@ async function encodeCanvas(canvas: HTMLCanvasElement, name: string): Promise<Fi
 }
 
 /** A canvas of the given size, painted white so a transparent source has no black edges. */
-function blankCanvas(
+export function blankCanvas(
   width: number,
   height: number,
 ): {

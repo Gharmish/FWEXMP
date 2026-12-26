@@ -2,11 +2,12 @@ import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ArrowRight } from 'lucide-react';
 import type { Locale } from '@/lib/i18n';
-import { Link, routing, ogLocaleFor } from '@/lib/i18n';
+import { Link, routing, ogAlternateLocaleFor, ogLocaleFor } from '@/lib/i18n';
 import { SITE_URL } from '@/lib/site';
 import { JsonLd } from '@/components/seo/json-ld';
 import { EMPTY_CRITERIA } from '@/features/experiences/lib/search';
 import { CATEGORIES } from '@/features/experiences/lib/sample-data';
+import { getEnabledCategories } from '@/lib/platform-settings';
 import { categoryUrlSlug } from '@/features/experiences/lib/category-landing';
 import { getExperiencesFiltered } from '@/features/experiences/queries';
 import { ExperienceCard } from '@/features/experiences/components/experience-card';
@@ -48,6 +49,7 @@ export async function generateMetadata({
       url: path(locale),
       type: 'website',
       locale: ogLocaleFor(locale),
+      alternateLocale: ogAlternateLocaleFor(locale),
       images: [{ url: `${SITE_URL}/${locale}/opengraph-image`, width: 1200, height: 630 }],
     },
     twitter: {
@@ -70,11 +72,13 @@ export default async function AbhaPage({
   setRequestLocale(locale);
   await trackPageView({ path: '/abha', locale, utm: utmFromSearchParams(await searchParams) });
   const loc = locale as Locale;
-  const [t, tSite, experiences, saved] = await Promise.all([
+  const [t, tSite, experiences, saved, enabledCategories] = await Promise.all([
     getTranslations({ locale, namespace: 'cityAbha' }),
     getTranslations({ locale, namespace: 'siteMeta' }),
     getExperiencesFiltered({ ...EMPTY_CRITERIA, city: 'abha' }),
     getWishlistSet(),
+    // A switched-off category's landing answers 404 — never link to it.
+    getEnabledCategories(),
   ]);
 
   const jsonLd = {
@@ -139,7 +143,7 @@ export default async function AbhaPage({
                   <WishlistButton
                     slug={experience.slug}
                     isSaved={saved.has(experience.slug)}
-                    surface={experience.featured ? 'dark' : 'light'}
+                    surface="light"
                   />
                 }
               />
@@ -156,16 +160,18 @@ export default async function AbhaPage({
           {t('categoriesHeading')}
         </h2>
         <ul className="mt-6 flex flex-wrap gap-3">
-          {CATEGORIES.map((category) => (
-            <li key={category.key}>
-              <Link
-                href={`/experiences/${categoryUrlSlug(category.key)}`}
-                className="border-sarat-black/12 text-sarat-black hover:border-sarat-black/40 inline-flex min-h-11 items-center rounded-full border px-4 text-sm transition-colors duration-200"
-              >
-                {loc === 'ar' ? category.labelAr : category.labelEn}
-              </Link>
-            </li>
-          ))}
+          {CATEGORIES.filter((category) => enabledCategories.includes(category.key)).map(
+            (category) => (
+              <li key={category.key}>
+                <Link
+                  href={`/experiences/${categoryUrlSlug(category.key)}`}
+                  className="border-sarat-black/12 text-sarat-black hover:border-sarat-black/40 inline-flex min-h-11 items-center rounded-full border px-4 text-sm transition-colors duration-200"
+                >
+                  {loc === 'ar' ? category.labelAr : category.labelEn}
+                </Link>
+              </li>
+            ),
+          )}
         </ul>
       </nav>
 

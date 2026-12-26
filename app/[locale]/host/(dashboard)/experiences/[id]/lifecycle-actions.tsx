@@ -123,6 +123,10 @@ export function LifecycleActions({
   // Submit is blocked (not hidden) while the checklist has gaps — the
   // host sees the button, the first gap, and the checklist above it.
   const blocked = blockers.length > 0;
+  // Only where a submit button is rendered: a LIVE listing with a gap
+  // (no weekdays) was told to "finish it to submit" with nothing to
+  // submit (2026-11 UX audit P1-2).
+  const canSubmit = status === 'draft' || status === 'changes_requested' || status === 'paused';
   const submitLabel =
     status === 'changes_requested'
       ? copy.resubmit
@@ -133,7 +137,7 @@ export function LifecycleActions({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-3">
-        {(status === 'draft' || status === 'changes_requested' || status === 'paused') && (
+        {canSubmit && (
           <form action={publishAction}>
             {hidden}
             <PendingButton
@@ -197,7 +201,7 @@ export function LifecycleActions({
           </form>
         )}
       </div>
-      {blocked && !message && (
+      {blocked && canSubmit && !message && (
         <p className="text-sarat-black-600 text-sm">
           {fillTemplate(copy.blockedBy, { item: copy.readiness[blockers[0]] })}
         </p>

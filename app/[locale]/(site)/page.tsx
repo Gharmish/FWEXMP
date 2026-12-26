@@ -4,7 +4,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { cn } from '@/lib/utils';
 import { Avatar } from '@/components/ui/avatar';
-import { Link, ogLocaleFor } from '@/lib/i18n';
+import { Link, ogAlternateLocaleFor, ogLocaleFor } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import { routing } from '@/lib/i18n';
 import type { Category } from '@/lib/colors';
@@ -68,6 +68,7 @@ export async function generateMetadata({
       url: `${SITE_URL}/${locale}`,
       siteName: t('name'),
       locale: ogLocaleFor(locale),
+      alternateLocale: ogAlternateLocaleFor(locale),
       type: 'website',
       images: [{ url: `${SITE_URL}/${locale}/opengraph-image`, width: 1200, height: 630 }],
     },
@@ -388,11 +389,12 @@ async function CatalogSections({ locale }: { locale: Locale }) {
                 <ExperienceCard
                   experience={e}
                   locale={locale}
+                  wide
                   actions={
                     <WishlistButton
                       slug={e.slug}
                       isSaved={savedSlugs.has(e.slug)}
-                      surface={e.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />
@@ -425,7 +427,7 @@ async function CatalogSections({ locale }: { locale: Locale }) {
                     <WishlistButton
                       slug={e.slug}
                       isSaved={savedSlugs.has(e.slug)}
-                      surface={e.featured ? 'dark' : 'light'}
+                      surface="light"
                     />
                   }
                 />
@@ -448,7 +450,7 @@ function CatalogSectionsFallback() {
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {Array.from({ length: 2 }).map((_, i) => (
-          <ExperienceCardSkeleton key={i} />
+          <ExperienceCardSkeleton key={i} wide />
         ))}
       </div>
     </section>

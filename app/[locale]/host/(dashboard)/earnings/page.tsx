@@ -20,6 +20,7 @@ import {
 } from '@/features/host-earnings/queries';
 import { PayoutMethodForm } from '@/features/host-earnings/components/payout-method-form';
 import { maskIban } from '@/features/host-earnings/lib/iban';
+import { earningsPresetHref, earningsPresets, isEarningsPresetActive } from './presets';
 
 export async function generateMetadata({
   params,
@@ -35,13 +36,6 @@ export async function generateMetadata({
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** `days`-wide window ending today (Riyadh), as a `from` date string. */
-function daysBack(todayStr: string, days: number): string {
-  const d = new Date(`${todayStr}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - (days - 1));
-  return d.toISOString().slice(0, 10);
-}
 
 export default async function HostEarningsPage({
   params,
@@ -62,7 +56,6 @@ export default async function HostEarningsPage({
   const sp = await searchParams;
   const from = sp.from && DATE_RE.test(sp.from) ? sp.from : undefined;
   const to = sp.to && DATE_RE.test(sp.to) ? sp.to : undefined;
-  const rangeActive = Boolean(from || to);
   const scope: HostLedgerScope = sp.scope === 'upcoming' ? 'upcoming' : 'completed';
   const ledgerPage = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
 
@@ -88,16 +81,7 @@ export default async function HostEarningsPage({
   };
 
   const today = todayInRiyadh();
-  const presets = [
-    { key: 'all', from: undefined as string | undefined },
-    { key: 'month', from: `${today.slice(0, 7)}-01` },
-    { key: 'd30', from: daysBack(today, 30) },
-    { key: 'd90', from: daysBack(today, 90) },
-  ] as const;
-  const presetHref = (presetFrom: string | undefined) =>
-    presetFrom ? `/host/earnings?from=${presetFrom}` : '/host/earnings';
-  const isPresetActive = (presetFrom: string | undefined) =>
-    presetFrom === undefined ? !rangeActive : from === presetFrom && !to;
+  const presets = earningsPresets(today);
 
   const exportQs = new URLSearchParams();
   if (from) exportQs.set('from', from);
@@ -156,11 +140,11 @@ export default async function HostEarningsPage({
               {presets.map((preset) => (
                 <Link
                   key={preset.key}
-                  href={presetHref(preset.from)}
-                  aria-current={isPresetActive(preset.from) ? 'true' : undefined}
+                  href={earningsPresetHref(preset)}
+                  aria-current={isEarningsPresetActive(preset, from, to) ? 'true' : undefined}
                   className={cn(
                     'rounded-button inline-flex min-h-11 items-center px-4 text-sm font-medium transition-colors duration-200',
-                    isPresetActive(preset.from)
+                    isEarningsPresetActive(preset, from, to)
                       ? 'bg-sarat-black text-white'
                       : 'border-sarat-black/20 text-sarat-black hover:border-sarat-black/40 border',
                   )}

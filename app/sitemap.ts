@@ -3,7 +3,8 @@ import { SITE_URL } from '@/lib/site';
 import { routing } from '@/lib/i18n';
 import { serverEnv } from '@/lib/env';
 import { getAllSlugsWithDates } from '@/features/experiences/queries';
-import { CATEGORY_URL_SLUGS } from '@/features/experiences/lib/category-landing';
+import { enabledCategoryUrlSlugs } from '@/features/experiences/lib/category-landing';
+import { getEnabledCategories } from '@/lib/platform-settings';
 import { getAllHostSlugsWithDates } from '@/features/hosts/queries';
 
 /**
@@ -27,9 +28,11 @@ export const revalidate = 3600;
  * "changed every hour" signal.
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [experienceEntries, hostEntries] = await Promise.all([
+  const [experienceEntries, hostEntries, enabledCategories] = await Promise.all([
     getAllSlugsWithDates(),
     getAllHostSlugsWithDates(),
+    // Degrades to "all enabled" on a database error — never drops them.
+    getEnabledCategories(),
   ]);
 
   // The slug accessors swallow DB errors into [] (a deliberate posture for
@@ -47,8 +50,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     '',
     '/experiences',
     // Editorial category landings (see category-landing.ts) — the
-    // crawlable URLs for category × place head terms.
-    ...CATEGORY_URL_SLUGS.map((slug) => `/experiences/${slug}`),
+    // crawlable URLs for category × place head terms. Only the enabled
+    // ones: a switched-off category's URL answers 404.
+    ...enabledCategoryUrlSlugs(enabledCategories).map((slug) => `/experiences/${slug}`),
     '/abha',
     '/about',
     '/hosts',
@@ -71,7 +75,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   const languagesFor = (path: string) => ({
-    ...Object.fromEntries(routing.locales.map((locale) => [locale, `${SITE_URL}/${locale}${path}`])),
+    ...Object.fromEntries(
+      routing.locales.map((locale) => [locale, `${SITE_URL}/${locale}${path}`]),
+    ),
     // Arabic-first market: searchers whose language matches neither
     // locale are steered to the Arabic variant.
     'x-default': `${SITE_URL}/ar${path}`,

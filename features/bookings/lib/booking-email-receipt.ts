@@ -33,6 +33,7 @@ import {
   emailHero,
   KSA_TIME,
   KSA_DATE,
+  emailDateTime,
   KSA_NUMERIC_DATE,
   paymentBrandLabel,
   fullRefundDeadlineFor,
@@ -217,7 +218,7 @@ export async function sendBookingReceiptEmail(reference: string): Promise<void> 
         // the email shipped the raw key instead of the link (2026-07-15 →
         // 2026-09-13, seen on /pay/return in the production runtime logs).
         html: t.markup('reminderManageWithDeadline', {
-          deadline: `${formatDate(deadline, locale, 'gregory', KSA_DATE)}, ${formatTime(deadline, locale, KSA_TIME)}`,
+          deadline: emailDateTime(deadline, locale),
           a: (chunks) => `<a href="${escapeHtml(manageUrl)}">${chunks}</a>`,
         }),
       }

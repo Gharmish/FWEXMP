@@ -6,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { and, desc, eq, gt, gte, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { hasSupportAgent, serverEnv } from '@/lib/env';
-import { conversationMessages, conversations, guests } from '@/db/schema';
+import { conversationMessages, conversations, guests, hostLeads } from '@/db/schema';
 import { reportError } from '@/lib/log';
 import { notifyAdmin } from '@/lib/admin-alerts';
 import {
@@ -15,6 +15,8 @@ import {
   type RecordedInbound,
 } from '@/features/conversations/inbound';
 import { openTicket } from '@/features/support/tickets';
+import { getLeadForConversation } from '@/features/host-leads/lead';
+import type { HostLeadSummary } from '@/features/host-leads/types';
 import { buildKnowledge } from './knowledge';
 import { readIdentityState } from './identity';
 import { AGENT_RULES } from './prompt';
@@ -69,7 +71,22 @@ export const AGENT_TURN_MAX_MS = TURN_BUDGET_MS + 40_000;
  * a counting error fails open so an outage never mutes support.
  */
 const AGENT_TURNS_PER_CONVERSATION_PER_DAY = 40;
+const AGENT_TURNS_APPLYING_PER_DAY = 120;
 const AGENT_TURNS_GLOBAL_PER_DAY = 800;
+
+/**
+ * Replies one conversation may get from the agent in a day. An
+ * application filed in the chat is some fifteen answers and four
+ * documents, each of them a reply: the everyday cap cut real applicants
+ * off part-way and handed them to a person with a half-filled draft
+ * (2026-12-25 scan). The wider cap holds only while an application is
+ * open, and the platform-wide cap still bounds the spend.
+ */
+export function conversationTurnCap(leadStage: string | null | undefined): number {
+  return leadStage === 'applying'
+    ? AGENT_TURNS_APPLYING_PER_DAY
+    : AGENT_TURNS_PER_CONVERSATION_PER_DAY;
+}
 
 let client: Anthropic | null = null;
 function anthropic(): Anthropic {
@@ -148,6 +165,32 @@ export interface AgentRunOutput {
 }
 
 /**
+ * One line of context about the lead already saved on this thread, so
+ * the agent does not ask again for what the person has told it. The
+ * values were typed by the sender: they are quoted as data.
+ */
+export function describeLead(lead: HostLeadSummary | null): string {
+  if (!lead) return 'no lead saved on this conversation';
+  const known = [
+    lead.name ? `name ${JSON.stringify(lead.name)}` : null,
+    lead.city ? `where ${JSON.stringify(lead.city)}` : null,
+    lead.activity ? `would host ${JSON.stringify(lead.activity)}` : null,
+    lead.identityType ? (lead.identityType === 'cr' ? 'a company' : 'an individual') : null,
+  ].filter(Boolean);
+  return `lead saved, stage ${lead.stage}${known.length ? ` — ${known.join('; ')}` : ''}`;
+}
+
+/** A lead lookup must never cost the sender their answer: fail to "none". */
+async function loadLead(conversationId: string): Promise<HostLeadSummary | null> {
+  try {
+    return await getLeadForConversation(conversationId);
+  } catch (error) {
+    reportError(error, { surface: 'support-agent:lead', conversationId });
+    return null;
+  }
+}
+
+/**
  * The model loop, separated from persistence so it can be unit-tested
  * with a fake client. Returns the final text (possibly empty) and what
  * happened along the way; throws on API errors.
@@ -170,6 +213,7 @@ export async function runAgentLoop(
           : 'NO, and it cannot be checked (no email on the booking) — a change to a booking needs a person; open_ticket'
     }`,
     `- Gharmish host: ${input.ctx.hostId ? 'YES — this number belongs to a host; host tools are available and they may be writing about their own experiences' : 'no'}`,
+    `- Prospective host: ${describeLead(input.ctx.lead ?? null)}`,
     `- Current time (Riyadh): ${input.ctx.now.toLocaleString('en-GB', { timeZone: 'Asia/Riyadh', hour12: false })}`,
   ].join('\n');
 
@@ -275,6 +319,32 @@ export function surfaceUnseenInbound(history: ThreadMessage[], seenThrough: Date
   return [...seen, ...unseen];
 }
 
+/**
+ * The words a two-step tool may treat as the person's confirmation: the
+ * message this pass answers — but only if it was written AFTER everything
+ * we have sent.
+ *
+ * `surfaceUnseenInbound` deliberately moves a message that arrived during
+ * the previous pass to the end of the thread, behind the reply that pass
+ * stored. If that reply was "this cancels with no refund — confirm?", a
+ * "yes" typed before it existed then read as the answer to it, and the
+ * cancel, reschedule, host decision or application consent went through
+ * on words that confirmed nothing (2026-12-25 scan; the consent case is
+ * issue #567). Such a message is still answered — it just cannot confirm:
+ * the tool refuses and the model asks again.
+ */
+export function confirmableInbound(history: ThreadMessage[]): string {
+  const last = history.at(-1);
+  if (!last || last.direction !== 'in') return '';
+  const writtenAt = last.createdAt?.getTime();
+  // No timestamp (hand-built threads): thread order is all there is.
+  if (writtenAt === undefined) return last.body;
+  const answersEverythingSent = history.every(
+    (m) => m.direction !== 'out' || m.createdAt === undefined || m.createdAt.getTime() < writtenAt,
+  );
+  return answersEverythingSent ? last.body : '';
+}
+
 async function loadThread(conversationId: string): Promise<ThreadMessage[]> {
   const rows = await db
     .select({
@@ -351,7 +421,16 @@ export function toolResultOk(result: string): boolean {
   }
 }
 
-const REDACTED_TOOL_FIELDS = new Set(['iban', 'beneficiary_name']);
+const REDACTED_TOOL_FIELDS = new Set([
+  'iban',
+  'beneficiary_name',
+  // Host application over WhatsApp (2026-12): the ID number is stored
+  // encrypted on the application, so it must not sit in this log either.
+  'identity_number',
+  'date_of_birth',
+]);
+/** Kept as their last four characters, so a log line can still be matched to a record. */
+const TAIL_ONLY_TOOL_FIELDS = new Set(['iban', 'identity_number']);
 
 /**
  * The tool-call log lives in conversation_messages for 12 months. Bank
@@ -364,7 +443,9 @@ export function redactToolInput(input: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(input as Record<string, unknown>)) {
     if (REDACTED_TOOL_FIELDS.has(key) && typeof value === 'string') {
-      out[key] = key === 'iban' ? `…${value.replace(/\s+/g, '').slice(-4)}` : '[redacted]';
+      out[key] = TAIL_ONLY_TOOL_FIELDS.has(key)
+        ? `…${value.replace(/\s+/g, '').slice(-4)}`
+        : '[redacted]';
     } else {
       out[key] = value;
     }
@@ -386,7 +467,17 @@ async function agentBudgetExceeded(conversationId: string): Promise<boolean> {
           gte(conversationMessages.createdAt, since),
         ),
       );
-    if ((perConversation?.n ?? 0) >= AGENT_TURNS_PER_CONVERSATION_PER_DAY) return true;
+    const used = perConversation?.n ?? 0;
+    if (used >= AGENT_TURNS_PER_CONVERSATION_PER_DAY) {
+      // Past the everyday cap: only an open application earns more, so
+      // the lead is read only now.
+      const [lead] = await db
+        .select({ stage: hostLeads.stage })
+        .from(hostLeads)
+        .where(eq(hostLeads.conversationId, conversationId))
+        .limit(1);
+      if (used >= conversationTurnCap(lead?.stage)) return true;
+    }
     const [global] = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(conversationMessages)
@@ -485,6 +576,9 @@ export async function runAgentTurn(
       // passed mid-conversation, and a conversation can be re-identified to
       // a different guest between messages.
       const identity = await readIdentityState(conversationId, guestId);
+      // Read per pass as well: a lead saved by the previous pass is
+      // context for the next one.
+      const lead = await loadLead(conversationId);
       const output = await runAgentLoop({
         history,
         guestName: recorded.guestName,
@@ -496,10 +590,11 @@ export async function runAgentTurn(
           hostId,
           locale,
           now: new Date(),
-          lastInbound: history.at(-1)?.direction === 'in' ? (history.at(-1)?.body ?? '') : '',
+          lastInbound: confirmableInbound(history),
           identityVerified: identity.verified,
           identityVerifiedAt: identity.verifiedAt ?? null,
           guestHasEmail: identity.hasEmail,
+          lead,
         },
       });
 

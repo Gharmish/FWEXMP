@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, eq, inArray, isNull, isNotNull, lte, notInArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, isNotNull, lte, notInArray, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { bookings, paymentEvents, walletLedger } from '@/db/schema';
 import { reportError } from '@/lib/log';
@@ -12,6 +12,10 @@ import {
 } from '@/features/bookings/lib/booking-email';
 import { releaseWalletReservation } from '@/features/wallet/reservation';
 import type { PassRunner } from '@/features/maintenance/runner';
+import { redriveLostNotices } from '@/features/maintenance/passes/notice-redrive';
+
+/** A flip older than this is no longer worth a late "it expired / it lapsed" notice. */
+const NOTICE_REDRIVE_WINDOW_MS = 48 * 3_600_000;
 
 /**
  * Capacity holds: expire undecided requests, release lapsed unpaid holds,
@@ -50,6 +54,22 @@ export async function expireRequests(run: PassRunner) {
           reportError(error, { surface: 'cron-expire-requests', reference: row.reference });
         }
       }
+      // A send above that failed before its ledger row existed is seen by
+      // no later run (the row is `expired` now) — re-drive the last two
+      // days' expiries that never reached the ledger. Email-only notice.
+      await redriveLostNotices(
+        {
+          type: 'booking_expired',
+          recentlyFlipped: and(
+            eq(bookings.status, 'expired'),
+            isNotNull(bookings.approvalDeadline),
+            gte(bookings.approvalDeadline, new Date(Date.now() - NOTICE_REDRIVE_WINDOW_MS)),
+          ),
+          channels: ['email'],
+          attempted: rows.map((row) => row.id),
+        },
+        sendBookingExpiredEmail,
+      );
       return rows;
     },
     [] as Array<{ id: string; reference: string }>,
@@ -127,6 +147,32 @@ export async function releaseHolds(run: PassRunner) {
           });
         }
       }
+      // Same second chance as the expiry pass, for holds this pass
+      // released in the last two days. `system` + cancelled at or after
+      // its own payment deadline is a LAPSED hold; a hold cancelled early
+      // because the guest re-requested (request/supersede.ts) is also
+      // `system`, and must never be told its payment window ran out.
+      await redriveLostNotices(
+        {
+          type: 'booking_payment_lapsed',
+          recentlyFlipped: and(
+            eq(bookings.status, 'cancelled'),
+            eq(bookings.cancellationKind, 'system'),
+            inArray(bookings.paymentStatus, ['unpaid', 'failed']),
+            isNotNull(bookings.paymentDeadline),
+            gte(bookings.cancelledAt, bookings.paymentDeadline),
+            gte(bookings.cancelledAt, new Date(Date.now() - NOTICE_REDRIVE_WINDOW_MS)),
+          ),
+          channels: ['email'],
+          attempted: rows.map((row) => row.id),
+        },
+        async (reference) => {
+          await sendBookingPaymentLapsedEmail(reference);
+          // The host half shares the failure mode; its own dedupe key
+          // makes a repeat a no-op.
+          await sendHostHoldLapsedEmail(reference);
+        },
+      );
       return rows;
     },
     [] as Array<{ id: string; reference: string; walletAppliedSar: number }>,

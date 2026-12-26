@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   hostExperienceDraftSchema,
+  hostExperienceInputSchema,
   newExperienceSchema,
   durationMinutesFromPair,
   normalizeDigits,
@@ -80,5 +81,22 @@ describe('draft schema', () => {
     expect(durationMinutesFromPair('2', '30')).toBe('150');
     expect(durationMinutesFromPair('', '')).toBe('');
     expect(normalizeDigits('٢٠٠')).toBe('200');
+  });
+});
+
+describe('strict price (live / paused rows)', () => {
+  const price = hostExperienceInputSchema.shape.priceSar;
+  it('refuses a cleared price instead of coercing it to the 0 sentinel', () => {
+    expect(price.safeParse('').success).toBe(false);
+    expect(price.safeParse('0').success).toBe(false);
+  });
+  it('accepts a real price', () => {
+    expect(price.safeParse('1').success).toBe(true);
+    expect(price.safeParse('240').success).toBe(true);
+  });
+  it('still lets a draft leave the price unset', () => {
+    const r = hostExperienceDraftSchema.safeParse({ ...base, titleEn: 'Long enough title' });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.priceSar).toBe(0);
   });
 });

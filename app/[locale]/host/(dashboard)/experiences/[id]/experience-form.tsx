@@ -711,7 +711,7 @@ export function ExperienceForm({
               name="priceSar"
               type="number"
               inputMode="numeric"
-              min={0}
+              min={1}
               max={50000}
               placeholder="240"
               dir="ltr"
@@ -1020,8 +1020,12 @@ export function ExperienceForm({
           </div>
         </fieldset>
 
-        {/* ----- Availability ----- */}
-        <fieldset className="border-sarat-black/12 flex flex-col gap-3 border-t pt-12">
+        {/* ----- Availability ----- (the id is the target of the "add your
+            days" links on the listings index, Today and this page) */}
+        <fieldset
+          id="availability"
+          className="border-sarat-black/12 flex scroll-mt-24 flex-col gap-3 border-t pt-12"
+        >
           <legend className="sr-only">{copy.sectionAvailability}</legend>
           <p aria-hidden className={cn(sectionClassName, 'mb-3')}>
             {copy.sectionAvailability}

@@ -24,8 +24,8 @@ import { CURRENT_TERMS_VERSION } from './legal';
  *    typo — updates only the hashes; the version stays.)
  */
 const LEGAL_COPY_SHA256: Record<'en' | 'ar', string> = {
-  en: '0733f2a26368c15085968fa87d3f4ce648fbe6decd1994ec53976d4367e61b21',
-  ar: '908440e5dbebd7a8744b0e772178c383124055d8e468abd7595f5511af307df5',
+  en: 'c9d9b279c56b7e5b24ea38f921b14dd0e900adf3c84aa829a68b36459078251a',
+  ar: 'e9fb2845cc2bb946937ad434bc35f75eb1f3a5db265c91affdb9a902812afd33',
 };
 
 const MESSAGES = { en, ar } as const;
@@ -78,9 +78,17 @@ describe('CURRENT_TERMS_VERSION', () => {
         CURRENT_TERMS_VERSION,
       ),
     ).toBe(false);
+    // Nor an acceptance of the 2026-10-11 wording, which told account-less
+    // guests to reach their credit by email (corrected 2026-11-30).
     expect(
       termsCarriedOver(
-        { termsAcceptedAt: '2026-10-12T09:00:00.000Z', termsVersion: CURRENT_TERMS_VERSION },
+        { termsAcceptedAt: '2026-11-20T09:00:00.000Z', termsVersion: '2026-10-11' },
+        CURRENT_TERMS_VERSION,
+      ),
+    ).toBe(false);
+    expect(
+      termsCarriedOver(
+        { termsAcceptedAt: '2026-12-01T09:00:00.000Z', termsVersion: CURRENT_TERMS_VERSION },
         CURRENT_TERMS_VERSION,
       ),
     ).toBe(true);
