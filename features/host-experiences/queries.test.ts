@@ -11,6 +11,8 @@ vi.mock('server-only', () => ({}));
 
 const state = vi.hoisted(() => ({
   fail: false,
+  failMoments: false,
+  ownedExperience: false,
   findFirstCalls: 0,
 }));
 
@@ -29,8 +31,12 @@ vi.mock('@/lib/db', () => {
       experiences: {
         findFirst: async () => {
           state.findFirstCalls += 1;
-          return state.fail ? boom() : undefined;
+          if (state.fail) return boom();
+          return state.ownedExperience ? { id: 'e1' } : undefined;
         },
+      },
+      moments: {
+        findMany: async () => (state.failMoments ? boom() : []),
       },
     },
   };
@@ -46,13 +52,15 @@ vi.mock('@/features/host-dashboard/queries', () => ({
   getCurrentHostRef: async () => ({ id: 'h1' }),
 }));
 
-import { getMyExperienceById, listMyExperiences } from './queries';
+import { getMyExperienceById, getMyExperienceMoments, listMyExperiences } from './queries';
 
 const ID = '3f2b8c1e-6d4a-4b7e-9a1c-2e5f7d9b0a12';
 
 describe('host listing reads on a DB failure', () => {
   beforeEach(() => {
     state.fail = false;
+    state.failMoments = false;
+    state.ownedExperience = false;
     state.findFirstCalls = 0;
   });
 
@@ -75,5 +83,15 @@ describe('host listing reads on a DB failure', () => {
     state.fail = true;
     await expect(getMyExperienceById('not-a-uuid')).resolves.toBeNull();
     expect(state.findFirstCalls).toBe(0);
+  });
+
+  it('getMyExperienceMoments rethrows instead of showing an empty timeline', async () => {
+    state.ownedExperience = true;
+    state.failMoments = true;
+    await expect(getMyExperienceMoments(ID)).rejects.toThrow('pooler timeout');
+  });
+
+  it('getMyExperienceMoments still answers [] for a foreign or missing listing', async () => {
+    await expect(getMyExperienceMoments(ID)).resolves.toEqual([]);
   });
 });
