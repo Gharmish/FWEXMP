@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import { getExperiencesByHostSlug, getHostBySlug } from '@/features/hosts/queries';
 import { toArabicText } from '@/features/experiences/lib/arabic-content';
 import { pickLocalized } from '@/lib/ar-placeholder';
+import { loadPhotoDataUri } from '@/lib/og/host-photo';
 import { loadOgFonts } from '@/lib/og/og-fonts';
 import {
   arabicOverhang,
@@ -21,27 +22,6 @@ function initialsOf(name: string): string {
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('');
-}
-
-/**
- * Fetch the host photo and inline it as a data URI. Satori can't reach the
- * network mid-render, and a failed remote <img> would crash the whole card —
- * so we fetch defensively and fall back to initials (null) on any error.
- */
-async function loadPhotoDataUri(photoUrl: string | null): Promise<string | null> {
-  if (!photoUrl) return null;
-  try {
-    const res = await fetch(photoUrl);
-    if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') ?? 'image/jpeg';
-    // Guard against a 200 that isn't actually an image — Satori would throw on
-    // decode inside ImageResponse, past this try/catch, and 500 the route.
-    if (!contentType.startsWith('image/')) return null;
-    const bytes = Buffer.from(await res.arrayBuffer());
-    return `data:${contentType};base64,${bytes.toString('base64')}`;
-  } catch {
-    return null;
-  }
 }
 
 /** Trim a bio to a couple of tidy card lines, adding an ellipsis when clipped. */
