@@ -159,8 +159,11 @@ export async function getMyExperienceMoments(
       descriptionAr: m.descriptionAr,
     }));
   } catch (error) {
+    // Rethrow: [] here shows the host an empty timeline and marks it
+    // missing on the checklist, inviting duplicate moments (as for the
+    // sibling reads above, 2026-09 UX audit P1-7/P1-8).
     reportError(error, { surface: 'host-experiences:getMoments', experienceId });
-    return [];
+    throw error;
   }
 }
 
