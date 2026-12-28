@@ -24,7 +24,11 @@ export function experienceBaseSlug(title: string): string {
     .toLowerCase();
   // Empty title after slugification (e.g. Arabic-only input) falls back
   // to a stable placeholder. The collision suffix makes it unique.
-  return (base || 'experience').slice(0, SLUG_MAX - SUFFIX_LEN - 1);
+  // Trim again after the cap: a cut that lands on a separator would
+  // otherwise leave a trailing dash (and `--` once the suffix is added),
+  // as features/hosts/lib/slug.ts already does.
+  const capped = base.slice(0, SLUG_MAX - SUFFIX_LEN - 1).replace(/-+$/, '');
+  return capped || 'experience';
 }
 
 export function experienceSlugSuffix(rng: () => number = Math.random): string {
