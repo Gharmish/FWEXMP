@@ -81,6 +81,41 @@ describe('addCity', () => {
   });
 });
 
+describe('city forms echo the typed values on failure', () => {
+  it('addCity returns what the admin typed on a duplicate or invalid submit', async () => {
+    duplicate = true;
+    expect(
+      await addCity(initial, form({ nameEn: 'Abha', nameAr: 'أبها', region: 'Aseer' })),
+    ).toMatchObject({
+      success: false,
+      message: 'duplicate_city',
+      values: { nameEn: 'Abha', nameAr: 'أبها', region: 'Aseer' },
+    });
+    duplicate = false;
+    expect(await addCity(initial, form({ nameEn: 'Abha', nameAr: 'ب' }))).toMatchObject({
+      message: 'validation',
+      values: { nameEn: 'Abha', nameAr: 'ب' },
+    });
+  });
+
+  it('updateCity returns the edited values, not the stored ones, on failure', async () => {
+    updated = [];
+    const fields = {
+      cityId: '88888888-8888-4888-8888-888888888888',
+      nameAr: 'النماص',
+      region: 'Aseer',
+    };
+    expect(await updateCity(initial, form(fields))).toMatchObject({
+      message: 'not_found',
+      values: { nameAr: 'النماص', region: 'Aseer', enabled: false },
+    });
+    expect(await updateCity(initial, form({ ...fields, nameAr: 'ن' }))).toMatchObject({
+      message: 'validation',
+      values: { nameAr: 'ن', enabled: false },
+    });
+  });
+});
+
 describe('updateCity / setCategoryEnabled', () => {
   it('updates a city and is not_found for an unknown id', async () => {
     const fields = {

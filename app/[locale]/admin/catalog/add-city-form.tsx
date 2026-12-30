@@ -49,6 +49,8 @@ export function AddCityForm({ locale, copy }: AddCityFormProps) {
   }, [state]);
 
   const fields = state.success ? {} : (state.fields ?? {});
+  // Echo the typed values on failure — React resets uncontrolled inputs.
+  const values = state.success ? undefined : state.values;
   const formError = state.success
     ? undefined
     : state.message === 'duplicate_city'
@@ -72,6 +74,7 @@ export function AddCityForm({ locale, copy }: AddCityFormProps) {
         <Input
           id={`${uid}-nameEn`}
           name="nameEn"
+          defaultValue={values?.nameEn ?? ''}
           dir="ltr"
           aria-invalid={fields.nameEn ? true : undefined}
         />
@@ -85,6 +88,7 @@ export function AddCityForm({ locale, copy }: AddCityFormProps) {
         <Input
           id={`${uid}-nameAr`}
           name="nameAr"
+          defaultValue={values?.nameAr ?? ''}
           dir="rtl"
           aria-invalid={fields.nameAr ? true : undefined}
         />
@@ -98,7 +102,7 @@ export function AddCityForm({ locale, copy }: AddCityFormProps) {
         <Input
           id={`${uid}-region`}
           name="region"
-          defaultValue="Aseer"
+          defaultValue={values?.region || 'Aseer'}
           aria-invalid={fields.region ? true : undefined}
         />
         {fields.region && <p className="text-al-qatt-red-800 text-xs">{copy.fieldInvalid}</p>}
