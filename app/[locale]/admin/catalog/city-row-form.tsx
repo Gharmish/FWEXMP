@@ -51,6 +51,8 @@ export function CityRowForm({ cityId, nameAr, region, enabled, locale, copy }: C
   const uid = useId();
 
   const fields = state.success ? {} : (state.fields ?? {});
+  // Echo the edited values on failure — React resets uncontrolled inputs.
+  const values = state.success ? undefined : state.values;
   const formError = state.success
     ? undefined
     : state.message === 'forbidden'
@@ -78,7 +80,7 @@ export function CityRowForm({ cityId, nameAr, region, enabled, locale, copy }: C
         <Input
           id={`${uid}-nameAr`}
           name="nameAr"
-          defaultValue={nameAr}
+          defaultValue={values?.nameAr ?? nameAr}
           dir="rtl"
           aria-invalid={fields.nameAr ? true : undefined}
         />
@@ -92,7 +94,7 @@ export function CityRowForm({ cityId, nameAr, region, enabled, locale, copy }: C
         <Input
           id={`${uid}-region`}
           name="region"
-          defaultValue={region}
+          defaultValue={values?.region ?? region}
           aria-invalid={fields.region ? true : undefined}
         />
         {fields.region && <p className="text-al-qatt-red-800 text-xs">{copy.fieldInvalid}</p>}
@@ -102,7 +104,7 @@ export function CityRowForm({ cityId, nameAr, region, enabled, locale, copy }: C
         <input
           type="checkbox"
           name="enabled"
-          defaultChecked={enabled}
+          defaultChecked={values?.enabled ?? enabled}
           className="accent-saffron-gold size-4"
         />
         {copy.enabledLabel}

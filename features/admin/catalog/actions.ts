@@ -36,7 +36,21 @@ export type CatalogActionState =
         | 'last_category'
         | 'not_found';
       fields?: Record<string, string>;
+      /** Echoed on failure: React resets uncontrolled inputs after an action. */
+      values?: CityFormValues;
     };
+
+export interface CityFormValues {
+  nameEn?: string;
+  nameAr?: string;
+  region?: string;
+  enabled?: boolean;
+}
+
+function formText(formData: FormData, key: string): string {
+  const value = formData.get(key);
+  return typeof value === 'string' ? value : '';
+}
 
 async function requireAdmin(): Promise<{ adminUserId: string } | { error: CatalogActionState }> {
   const actor = await requireAdminActor();
@@ -70,6 +84,11 @@ export async function addCity(
   const guard = await requireAdmin();
   if ('error' in guard) return guard.error;
 
+  const values: CityFormValues = {
+    nameEn: formText(formData, 'nameEn'),
+    nameAr: formText(formData, 'nameAr'),
+    region: formText(formData, 'region'),
+  };
   const parsed = addCitySchema.safeParse({
     nameEn: formData.get('nameEn'),
     nameAr: formData.get('nameAr'),
@@ -77,11 +96,18 @@ export async function addCity(
     locale: formData.get('locale'),
   });
   if (!parsed.success) {
-    return { success: false, message: 'validation', fields: fieldErrors(parsed.error.issues) };
+    return {
+      success: false,
+      message: 'validation',
+      fields: fieldErrors(parsed.error.issues),
+      values,
+    };
   }
 
   const slug = slugifyCityName(parsed.data.nameEn);
-  if (!slug) return { success: false, message: 'validation', fields: { nameEn: 'name_short' } };
+  if (!slug) {
+    return { success: false, message: 'validation', fields: { nameEn: 'name_short' }, values };
+  }
 
   try {
     const inserted = await db
@@ -94,10 +120,10 @@ export async function addCity(
       })
       .onConflictDoNothing()
       .returning({ id: cities.id });
-    if (inserted.length === 0) return { success: false, message: 'duplicate_city' };
+    if (inserted.length === 0) return { success: false, message: 'duplicate_city', values };
   } catch (error) {
     reportError(error, { surface: 'admin:catalog:addCity' });
-    return { success: false, message: 'server' };
+    return { success: false, message: 'server', values };
   }
 
   revalidateCatalogSurfaces();
@@ -111,6 +137,11 @@ export async function updateCity(
   const guard = await requireAdmin();
   if ('error' in guard) return guard.error;
 
+  const values: CityFormValues = {
+    nameAr: formText(formData, 'nameAr'),
+    region: formText(formData, 'region'),
+    enabled: formData.get('enabled') === 'on',
+  };
   const parsed = updateCitySchema.safeParse({
     cityId: formData.get('cityId'),
     nameAr: formData.get('nameAr'),
@@ -119,7 +150,12 @@ export async function updateCity(
     locale: formData.get('locale'),
   });
   if (!parsed.success) {
-    return { success: false, message: 'validation', fields: fieldErrors(parsed.error.issues) };
+    return {
+      success: false,
+      message: 'validation',
+      fields: fieldErrors(parsed.error.issues),
+      values,
+    };
   }
 
   try {
@@ -133,10 +169,10 @@ export async function updateCity(
       })
       .where(eq(cities.id, parsed.data.cityId))
       .returning({ id: cities.id });
-    if (updated.length === 0) return { success: false, message: 'not_found' };
+    if (updated.length === 0) return { success: false, message: 'not_found', values };
   } catch (error) {
     reportError(error, { surface: 'admin:catalog:updateCity' });
-    return { success: false, message: 'server' };
+    return { success: false, message: 'server', values };
   }
 
   revalidateCatalogSurfaces();
