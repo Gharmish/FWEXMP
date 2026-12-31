@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { getTranslations } from 'next-intl/server';
 import { db } from '@/lib/db';
 import type { Locale } from '@/lib/i18n';
+import { pickLocalized } from '@/lib/ar-placeholder';
 import { formatDate, formatInteger, formatTime } from '@/lib/format';
 import { applyChannelPrefs } from '@/lib/notifications/host-contact';
 import { SITE_URL } from '@/lib/site';
@@ -199,7 +200,9 @@ export async function hostEmailContext(
     email,
     phone,
     locale,
-    title: locale === 'ar' ? experience.titleAr : experience.titleEn,
+    // Never the `TODO(ar)` marker or a blank: a listing whose Arabic was
+    // cleared still has bookings, and their host notices name it.
+    title: pickLocalized(locale, experience.titleEn, experience.titleAr),
     prefs: { reminders: experience.host.notifyReminders, reviews: experience.host.notifyReviews },
   };
 }

@@ -476,3 +476,27 @@ describe('the pre-lapse payment reminder skips short holds', () => {
     expect(sent()).toHaveLength(1);
   });
 });
+
+describe('hostEmailContext never names a listing by its translation marker', () => {
+  it('falls back to English when the Arabic title is still the TODO(ar) placeholder', async () => {
+    const { hostEmailContext } = await import('./booking-email-shared');
+    const { AR_PLACEHOLDER } = await import('@/lib/ar-placeholder');
+    hostRow = {
+      ...hostRow,
+      titleAr: AR_PLACEHOLDER,
+      host: { ...(hostRow?.host as Record<string, unknown>), languages: ['ar'] },
+    };
+    const context = await hostEmailContext('sunrise-hike');
+    expect(context?.locale).toBe('ar');
+    expect(context?.title).toBe('Sunrise hike');
+  });
+
+  it('keeps a real Arabic title for an Arabic-speaking host', async () => {
+    const { hostEmailContext } = await import('./booking-email-shared');
+    hostRow = {
+      ...hostRow,
+      host: { ...(hostRow?.host as Record<string, unknown>), languages: ['ar'] },
+    };
+    expect((await hostEmailContext('sunrise-hike'))?.title).toBe('رحلة الشروق');
+  });
+});
