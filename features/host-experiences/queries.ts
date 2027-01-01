@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { and, desc, eq, gte, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { serverEnv } from '@/lib/env';
 import { bookings, experiences, reviews } from '@/db/schema';
@@ -170,12 +170,16 @@ export async function getMyExperienceMoments(
 /**
  * Bookings-in-the-last-30-days and rating per listing, keyed by
  * experience id — two grouped queries, not one per row.
+ *
+ * "In the last 30 days" is when the booking was PLACED (`created_at`),
+ * the same trailing window as the admin dashboard. It used to be a
+ * lower bound on the experience date alone, so every confirmed booking
+ * for a date months ahead counted as a booking "in 30 days".
  */
 export async function getMyListingStats(): Promise<ReadonlyMap<string, HostListingStats>> {
   const hostId = await resolveHostIdForCurrentUser();
   const stats = new Map<string, HostListingStats>();
   if (!hostId) return stats;
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   try {
     const [bookingRows, ratingRows] = await Promise.all([
       db
@@ -186,7 +190,7 @@ export async function getMyListingStats(): Promise<ReadonlyMap<string, HostListi
           and(
             eq(experiences.hostId, hostId),
             sql`${bookings.status} in ('confirmed', 'completed')`,
-            gte(bookings.date, since),
+            sql`${bookings.createdAt} >= now() - interval '30 days'`,
           ),
         )
         .groupBy(bookings.experienceId),
