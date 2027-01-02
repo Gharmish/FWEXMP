@@ -5,6 +5,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { redirect, Link } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { pickLocalized } from '@/lib/ar-placeholder';
 import { formatDate, formatInteger } from '@/lib/format';
 import { Price } from '@/components/ui/price';
 import { PrintButton } from '@/components/ui/print-button';
@@ -122,7 +123,7 @@ export default async function HostPayoutStatementPage({
                       {row.referenceCode}
                     </span>
                     <span className={labelClass}>
-                      {loc === 'ar' ? row.experienceTitleAr : row.experienceTitleEn}
+                      {pickLocalized(loc, row.experienceTitleEn, row.experienceTitleAr)}
                     </span>
                   </td>
                   <td className="p-3">{formatDate(new Date(row.date), loc)}</td>
