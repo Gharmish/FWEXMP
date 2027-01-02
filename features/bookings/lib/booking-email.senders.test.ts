@@ -439,6 +439,19 @@ describe('wallet credit to an account-less booker (issue #57)', () => {
   });
 });
 
+describe('the declined email is not a dead end', () => {
+  // Its closing offers to help find another experience; like the expired
+  // and lapsed emails it must carry the link (the WhatsApp twin already
+  // does, via discoverPath).
+  it('links the guest to the catalogue in their language', async () => {
+    booking = base({ status: 'declined', paymentStatus: 'unpaid', paidAt: null });
+    await senders.sendBookingDeclinedEmail('ref-1');
+    const [call] = dispatchNotification.mock.calls.map((c) => JSON.stringify(c));
+    expect(call).toContain('declinedCta');
+    expect(call).toMatch(/https?:\/\/[^"\\]+\/en\/experiences(?![\/\w-])/);
+  });
+});
+
 describe('the pre-lapse payment reminder skips short holds', () => {
   const hold = (over: BookingRow) =>
     base({ paymentStatus: 'unpaid', paidAt: null, approvedAt: null, ...over });

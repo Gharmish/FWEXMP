@@ -583,6 +583,12 @@ export async function sendBookingDeclinedEmail(reference: string): Promise<void>
     greeting: t('greeting', { name: booking.guestName }),
     intro: t('declinedIntro'),
     rows,
+    // The closing offers to help find another experience — give it the
+    // link it promises, like the expired and lapsed emails (2026-08-02 ops
+    // audit) and this notice's own WhatsApp twin (`discoverPath`). The
+    // catalogue, not the listing: the decline says nothing about whether
+    // the listing is still public or the guest's dates still open.
+    cta: { label: t('declinedCta'), url: `${SITE_URL}/${locale}/experiences` },
     closing: t('declinedClosing'),
     footer: t('footer'),
   });
